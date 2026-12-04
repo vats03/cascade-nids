@@ -11,7 +11,7 @@ Set up the repository structure and the private/public release separation.
 - Added .gitattributes export-ignore rules (bare `dir` plus `dir/**` patterns, so folders and their files are both excluded) and scripts/internal/release.sh; verified with a test export.
 
 ## In progress
-Nothing. Stopped after narrowing all allowlisted permissions (git and pytest) to exact read-only commands.
+Nothing. Stopped after narrowing all allowlisted permissions to exact commands (git: read-only; pytest: still runs repo test code).
 
 ## Next step
 Owner confirms research question, target venue, and repo visibility; then start the RESEARCH phase.
