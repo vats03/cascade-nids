@@ -3,7 +3,12 @@
     "allow": [
       "Bash(git status:*)",
       "Bash(git log:*)",
-      "Bash(git diff:*)",
+      "Bash(git diff)",
+      "Bash(git diff --stat)",
+      "Bash(git diff --name-only)",
+      "Bash(git diff --staged)",
+      "Bash(git diff --cached)",
+      "Bash(git diff --staged --stat)",
       "Bash(git branch)",
       "Bash(git branch -a)",
       "Bash(git branch -r)",
