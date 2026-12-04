@@ -2,7 +2,13 @@
   "permissions": {
     "allow": [
       "Bash(git status:*)",
-      "Bash(git log:*)",
+      "Bash(git log)",
+      "Bash(git log --oneline)",
+      "Bash(git log -3)",
+      "Bash(git log -5)",
+      "Bash(git log -3 --oneline)",
+      "Bash(git log -5 --oneline)",
+      "Bash(git log -10 --oneline)",
       "Bash(git diff)",
       "Bash(git diff --stat)",
       "Bash(git diff --name-only)",
