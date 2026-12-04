@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/release.sh <git-tag> <output-dir>
+# Usage: scripts/internal/release.sh <git-tag> <output-dir>
 set -euo pipefail
 
 TAG="$1"

@@ -24,6 +24,7 @@ Read CURRENT.md and HANDOFF.md before any task.
   author names, emails, usernames, absolute local paths, or links to internal files.
   Internal files (CLAUDE.md, CURRENT.md, HANDOFF.md, docs/research/, docs/decisions/)
   are never referenced from public-facing files.
+- Release exports: run `scripts/internal/release.sh <git-tag> <output-dir>` from the repo root. Export exclusions live in .gitattributes.
 
 ## Session workflow
 At the end of each work unit, update HANDOFF.md, then commit (use `WIP: <summary>` if unfinished) and push.
