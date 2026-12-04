@@ -1,7 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git status:*)",
+      "Bash(git status)",
+      "Bash(git status -s)",
+      "Bash(git status -sb)",
+      "Bash(git status --short)",
+      "Bash(git status --porcelain)",
       "Bash(git log)",
       "Bash(git log --oneline)",
       "Bash(git log -3)",
