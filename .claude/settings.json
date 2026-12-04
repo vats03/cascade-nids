@@ -25,7 +25,11 @@
       "Bash(git branch -v)",
       "Bash(git branch -vv)",
       "Bash(git branch --show-current)",
-      "Bash(pytest:*)"
+      "Bash(pytest)",
+      "Bash(pytest -q)",
+      "Bash(pytest -v)",
+      "Bash(pytest -x)",
+      "Bash(pytest -x -q)"
     ]
   }
 }

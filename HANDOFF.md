@@ -1,7 +1,7 @@
 # HANDOFF
 
 ## Last updated
-2026-12-04, base commit 9243b71 (this file is updated in the commit that follows it; see `git log -1 -- HANDOFF.md`)
+2026-12-04, base commit af76fe9 (this file is updated in the commit that follows it; see `git log -1 -- HANDOFF.md`)
 
 ## Goal of this stream of work
 Set up the repository structure and the private/public release separation.
@@ -11,7 +11,7 @@ Set up the repository structure and the private/public release separation.
 - Added .gitattributes export-ignore rules (bare `dir` plus `dir/**` patterns, so folders and their files are both excluded) and scripts/internal/release.sh; verified with a test export.
 
 ## In progress
-Nothing. Stopped after narrowing the `git branch`, `git diff`, `git log` and `git status` permissions to exact read-only commands.
+Nothing. Stopped after narrowing all allowlisted permissions (git and pytest) to exact read-only commands.
 
 ## Next step
 Owner confirms research question, target venue, and repo visibility; then start the RESEARCH phase.
