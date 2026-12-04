@@ -20,6 +20,10 @@ Read CURRENT.md and HANDOFF.md before any task.
 - Do not claim a result or feature that is not in the repo and verified.
 - Do not change the evaluation set, metrics, or baselines once a tag exists without asking the project owner first.
 - Writing style: do not use em dashes.
+- Public-facing files (src/, configs/, results/, paper/, README.md) must not contain
+  author names, emails, usernames, absolute local paths, or links to internal files.
+  Internal files (CLAUDE.md, CURRENT.md, HANDOFF.md, docs/research/, docs/decisions/)
+  are never referenced from public-facing files.
 
 ## Session workflow
 At the end of each work unit, update HANDOFF.md, then commit (use `WIP: <summary>` if unfinished) and push.

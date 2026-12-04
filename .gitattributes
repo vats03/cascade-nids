@@ -1,0 +1,10 @@
+# Internal working files: excluded from release exports
+CLAUDE.md            export-ignore
+CURRENT.md           export-ignore
+HANDOFF.md           export-ignore
+.claude/             export-ignore
+.gitattributes       export-ignore
+.gitignore           export-ignore
+docs/research/      export-ignore
+docs/decisions/     export-ignore
+scripts/internal/   export-ignore
