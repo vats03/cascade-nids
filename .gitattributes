@@ -4,8 +4,13 @@ CURRENT.md             export-ignore
 HANDOFF.md             export-ignore
 .gitattributes         export-ignore
 .gitignore             export-ignore
+.claude                export-ignore
 .claude/**             export-ignore
+docs/research          export-ignore
 docs/research/**       export-ignore
+docs/decisions         export-ignore
 docs/decisions/**      export-ignore
+scripts/internal       export-ignore
 scripts/internal/**    export-ignore
+experiments            export-ignore
 experiments/**         export-ignore

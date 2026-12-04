@@ -1,17 +1,17 @@
 # HANDOFF
 
 ## Last updated
-2026-12-04, base commit 0b66178 (this file is updated in the commit that follows it; see `git log -1 -- HANDOFF.md`)
+2026-12-04, base commit b7f1267 (this file is updated in the commit that follows it; see `git log -1 -- HANDOFF.md`)
 
 ## Goal of this stream of work
 Set up the repository structure and the private/public release separation.
 
 ## Done
 - Created folder structure, CLAUDE.md, CURRENT.md, HANDOFF.md, decision template, .gitignore, .claude/settings.json, README.md.
-- Added .gitattributes export-ignore rules (per-file `dir/**` patterns) and scripts/internal/release.sh; verified with a test export.
+- Added .gitattributes export-ignore rules (bare `dir` plus `dir/**` patterns, so folders and their files are both excluded) and scripts/internal/release.sh; verified with a test export.
 
 ## In progress
-Nothing. Stopped after the "Fix per-file export patterns and move release script" commit (not pushed).
+Nothing. Stopped after the "Exclude internal directory entries from exports" commit (not pushed).
 
 ## Next step
 Owner confirms research question, target venue, and repo visibility; then start the RESEARCH phase.
