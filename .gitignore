@@ -1,0 +1,8 @@
+.claude/settings.local.json
+.env
+*.key
+data/raw/
+experiments/**/checkpoints/
+__pycache__/
+.venv/
+.DS_Store
