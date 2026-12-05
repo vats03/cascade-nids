@@ -47,6 +47,9 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
             n_matched += sum(1 for m in mitres if m is not None)
             label, mitre = window_label(mitres)
             n_mal += label == "MALICIOUS"
+            # 1-indexed positions of the malicious flows = evidence-flow ground truth,
+            # matching the FLOW NN numbering in the serialized text.
+            evidence_flows = [i + 1 for i, m in enumerate(mitres) if m is not None]
             text, forensics = serialize_window(w, cidrs)
             (fdir / f"{w['window_id']}.json").write_text(json.dumps(forensics, indent=2))
             fh.write(json.dumps({
@@ -56,6 +59,7 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
                 "start_ts": w["start_ts"],
                 "label": label,
                 "mitre": mitre,
+                "evidence_flows": evidence_flows,
                 "features": compute_features(w["flows"]),
                 "serialized_text": text,
             }) + "\n")
