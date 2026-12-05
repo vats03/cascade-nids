@@ -1,16 +1,156 @@
-"""Train LightGBM, calibrate on the calib split, pick thresholds on the thresh split.
+"""Tier 1: train LightGBM, calibrate, pick gate thresholds, evaluate.
 
-Calibration uses FrozenEstimator (cv="prefit" was removed in scikit-learn 1.8):
-    CalibratedClassifierCV(FrozenEstimator(model), method="isotonic")
+Splits are by lab run (never random flow/window splits). With >=4 runs the last three
+become threshold/calibration/held-out-test and the rest train; with fewer runs it falls
+back to a seeded window-level split and says so. Calibration uses FrozenEstimator
+(cv="prefit" was removed in scikit-learn 1.8). Thresholds are chosen on a split that is
+NOT the calibration split.
 """
+from __future__ import annotations
+
 import argparse
+import glob
+import json
+from pathlib import Path
+
+import joblib
+import lightgbm as lgb
+import numpy as np
+import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.frozen import FrozenEstimator
+from sklearn.metrics import average_precision_score, roc_curve
+
+from pipeline.features import CATEGORICAL, FEATURES
+from model.stage1.gate import Thresholds, route
+
+
+def load_windows(windows_glob: str) -> pd.DataFrame:
+    rows = []
+    for path in sorted(glob.glob(windows_glob)):
+        for line in Path(path).read_text().splitlines():
+            if not line.strip():
+                continue
+            w = json.loads(line)
+            rec = dict(w["features"])
+            rec["label"] = 1 if w["label"] == "MALICIOUS" else 0
+            rec["run_id"] = w.get("run_id", Path(path).stem)
+            rows.append(rec)
+    df = pd.DataFrame(rows)
+    for c in CATEGORICAL:
+        df[c] = df[c].astype("category")
+    return df
+
+
+def split_by_run(df: pd.DataFrame, seed: int) -> dict[str, pd.DataFrame]:
+    runs = sorted(df["run_id"].unique())
+    if len(runs) >= 4:
+        test, thresh, calib = runs[-1], runs[-2], runs[-3]
+        train = runs[:-3]
+        sel = lambda rs: df[df["run_id"].isin(rs if isinstance(rs, list) else [rs])]
+        return {"train": sel(train), "calib": sel(calib), "thresh": sel(thresh),
+                "test": sel(test), "mode": f"run-level (train={train}, calib={calib}, "
+                f"thresh={thresh}, test={test})"}
+    # Fallback: seeded window-level split. Not leakage-safe; for smoke runs only.
+    shuffled = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    n = len(shuffled)
+    a, b, c = int(n * 0.6), int(n * 0.75), int(n * 0.9)
+    return {"train": shuffled[:a], "calib": shuffled[a:b], "thresh": shuffled[b:c],
+            "test": shuffled[c:], "mode": f"WARNING window-level split ({len(runs)} run(s); "
+            "need >=4 for run-level)"}
+
+
+def recall_at_fpr(y, p, target_fpr=0.01) -> float:
+    fpr, tpr, _ = roc_curve(y, p)
+    ok = fpr <= target_fpr
+    return float(tpr[ok].max()) if ok.any() else 0.0
+
+
+def choose_thresholds(p_thresh: np.ndarray, budget: float, cfg: dict) -> Thresholds:
+    """Pick tau_low/tau_high so ~budget of threshold-split windows land in the escalate
+    band (a symmetric percentile band of width = budget around the median)."""
+    lo = float(np.quantile(p_thresh, max(0.0, 0.5 - budget / 2)))
+    hi = float(np.quantile(p_thresh, min(1.0, 0.5 + budget / 2)))
+    h = cfg.get("gate", {}).get("heuristics", {})
+    return Thresholds(tau_low=lo, tau_high=hi,
+                      dns_max_entropy=h.get("dns_max_entropy", 3.8),
+                      iat_cv_max=h.get("iat_cv_max", 0.2),
+                      min_beacon_flows=h.get("min_beacon_flows", 4))
+
+
+def train(windows_glob: str, out_dir: str, cfg: dict) -> dict:
+    seed = cfg.get("seed", 42)
+    df = load_windows(windows_glob)
+    if df["label"].nunique() < 2:
+        raise SystemExit("need both BENIGN and MALICIOUS windows to train")
+    sp = split_by_run(df, seed)
+
+    lp = cfg.get("lightgbm", {})
+    # Clamp min_child_samples so a small training set can still split (otherwise the
+    # tree stays a stump and the model predicts a constant). Scales up to the configured
+    # value once there is enough data.
+    n_train = len(sp["train"])
+    min_child = min(lp.get("min_child_samples", 50), max(5, n_train // 10))
+    model = lgb.LGBMClassifier(
+        objective="binary", n_estimators=200, learning_rate=0.05,
+        max_depth=lp.get("max_depth", 6), num_leaves=lp.get("num_leaves", 31),
+        min_child_samples=min_child,
+        reg_lambda=lp.get("reg_lambda", 1.0), random_state=seed,
+        deterministic=True, n_jobs=1, verbose=-1)
+    model.fit(sp["train"][FEATURES], sp["train"]["label"], categorical_feature=CATEGORICAL)
+
+    calibrated = CalibratedClassifierCV(FrozenEstimator(model), method="isotonic")
+    calibrated.fit(sp["calib"][FEATURES], sp["calib"]["label"])
+
+    budget = float(np.mean(cfg.get("gate", {}).get("target_escalation_rate", [0.05, 0.15])))
+    p_thresh = calibrated.predict_proba(sp["thresh"][FEATURES])[:, 1]
+    taus = choose_thresholds(p_thresh, budget, cfg)
+
+    test = sp["test"]
+    p_test = calibrated.predict_proba(test[FEATURES])[:, 1]
+    y_test = test["label"].to_numpy()
+
+    decisions, escalated, miss = [], 0, 0
+    for prob, (_, row) in zip(p_test, test.iterrows()):
+        d, _ = route(float(prob), row[FEATURES].to_dict(), taus)
+        decisions.append(d)
+        escalated += d == "ESCALATE"
+        if row["label"] == 1 and d == "BENIGN":
+            miss += 1
+    n_test = len(test)
+    n_mal = int(y_test.sum())
+
+    metrics = {
+        "split_mode": sp["mode"],
+        "n_windows": int(len(df)),
+        "n_test": n_test,
+        "n_test_malicious": n_mal,
+        "pr_auc": float(average_precision_score(y_test, p_test)) if n_mal else None,
+        "recall_at_1pct_fpr": recall_at_fpr(y_test, p_test) if 0 < n_mal < n_test else None,
+        "escalation_rate": escalated / n_test if n_test else None,
+        "gate_miss_rate": miss / n_mal if n_mal else None,
+        "tau_low": taus.tau_low,
+        "tau_high": taus.tau_high,
+    }
+
+    out = Path(out_dir)
+    (out / "models").mkdir(parents=True, exist_ok=True)
+    (out / "reports").mkdir(parents=True, exist_ok=True)
+    joblib.dump(calibrated, out / "models" / "stage1.joblib")
+    (out / "models" / "thresholds.json").write_text(json.dumps(vars(taus), indent=2))
+    (out / "reports" / "stage1_metrics.json").write_text(json.dumps(metrics, indent=2))
+    return metrics
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--config", required=True)
-    p.parse_args()
-    raise NotImplementedError("M3")
+    p.add_argument("--windows", default="data/windows/*.jsonl")
+    p.add_argument("--out", default=".")
+    p.add_argument("--config", default="configs/default.json")
+    a = p.parse_args()
+    cfg = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else {}
+    m = train(a.windows, a.out, cfg)
+    print(json.dumps(m, indent=2))
 
 
 if __name__ == "__main__":

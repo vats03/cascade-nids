@@ -30,6 +30,7 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
     fdir = out_path.parent / "forensics"
     fdir.mkdir(parents=True, exist_ok=True)
 
+    run_id = Path(pcap).stem
     n_mal = 0
     with out_path.open("w") as fh:
         for w in windows:
@@ -40,6 +41,7 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
             (fdir / f"{w['window_id']}.json").write_text(json.dumps(forensics, indent=2))
             fh.write(json.dumps({
                 "window_id": w["window_id"],
+                "run_id": run_id,
                 "host": w["host"],
                 "start_ts": w["start_ts"],
                 "label": label,
