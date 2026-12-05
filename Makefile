@@ -6,8 +6,9 @@ lab:
 lab-down:
 	docker compose -f lab/docker-compose.yml down
 
+RUN_ID ?= run_01
 windows:
-	uv run python -m pipeline.build_windows --config configs/default.json
+	uv run python -m pipeline.build_windows --pcap data/pcaps/$(RUN_ID).pcap --runlog data/runlogs/$(RUN_ID).jsonl --internal-net 172.30.0.0/24 --out data/windows.jsonl
 
 stage1:
 	uv run python -m model.stage1.train --config configs/default.json
