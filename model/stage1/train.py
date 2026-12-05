@@ -60,6 +60,26 @@ def load_windows(windows_glob: str) -> pd.DataFrame:
     return df
 
 
+def _four_way(shuffled: pd.DataFrame) -> tuple:
+    n = len(shuffled)
+    a, b, c = int(n * 0.6), int(n * 0.75), int(n * 0.9)
+    return shuffled[:a], shuffled[a:b], shuffled[b:c], shuffled[c:]
+
+
+def split_stratified(df: pd.DataFrame, seed: int) -> dict[str, pd.DataFrame]:
+    """Random window split stratified by label, so every part has positives and all
+    attack types appear in train and test. This is the standard (optimistic) CIC split:
+    it measures in-distribution detection of KNOWN attack types, and shares windows from
+    the same days across train/test, so treat it as a ceiling, not a generalization test."""
+    pos = df[df["label"] == 1].sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    neg = df[df["label"] == 0].sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    parts = list(zip(_four_way(pos), _four_way(neg)))
+    keys = ["train", "calib", "thresh", "test"]
+    out = {k: pd.concat([p, n]).sample(frac=1.0, random_state=seed) for k, (p, n) in zip(keys, parts)}
+    out["mode"] = "stratified window split (in-distribution; optimistic, shares days across train/test)"
+    return out
+
+
 def split_by_run(df: pd.DataFrame, seed: int) -> dict[str, pd.DataFrame]:
     runs = sorted(df["run_id"].unique())
     if len(runs) >= 4:
@@ -67,15 +87,16 @@ def split_by_run(df: pd.DataFrame, seed: int) -> dict[str, pd.DataFrame]:
         train = runs[:-3]
         sel = lambda rs: df[df["run_id"].isin(rs if isinstance(rs, list) else [rs])]
         return {"train": sel(train), "calib": sel(calib), "thresh": sel(thresh),
-                "test": sel(test), "mode": f"run-level (train={train}, calib={calib}, "
+                "test": sel(test), "mode": f"run-level cross-day (train={train}, calib={calib}, "
                 f"thresh={thresh}, test={test})"}
-    # Fallback: seeded window-level split. Not leakage-safe; for smoke runs only.
     shuffled = df.sample(frac=1.0, random_state=seed).reset_index(drop=True)
-    n = len(shuffled)
-    a, b, c = int(n * 0.6), int(n * 0.75), int(n * 0.9)
-    return {"train": shuffled[:a], "calib": shuffled[a:b], "thresh": shuffled[b:c],
-            "test": shuffled[c:], "mode": f"WARNING window-level split ({len(runs)} run(s); "
-            "need >=4 for run-level)"}
+    tr, ca, th, te = _four_way(shuffled)
+    return {"train": tr, "calib": ca, "thresh": th, "test": te,
+            "mode": f"WARNING window-level split ({len(runs)} run(s); need >=4 for run-level)"}
+
+
+def split(df: pd.DataFrame, seed: int, mode: str) -> dict[str, pd.DataFrame]:
+    return split_stratified(df, seed) if mode == "stratified" else split_by_run(df, seed)
 
 
 def recall_at_fpr(y, p, target_fpr=0.01) -> float:
@@ -101,12 +122,12 @@ def choose_tau_low(benign_probs: np.ndarray, clear_fraction: float, cfg: dict) -
                       min_beacon_flows=h.get("min_beacon_flows", 4))
 
 
-def train(windows_glob: str, out_dir: str, cfg: dict) -> dict:
+def train(windows_glob: str, out_dir: str, cfg: dict, split_mode: str = "run") -> dict:
     seed = cfg.get("seed", 42)
     df = load_windows(windows_glob)
     if df["label"].nunique() < 2:
         raise SystemExit("need both BENIGN and MALICIOUS windows to train")
-    sp = split_by_run(df, seed)
+    sp = split(df, seed, split_mode)
 
     lp = cfg.get("lightgbm", {})
     # Clamp min_child_samples so a small training set can still split (otherwise the
@@ -176,9 +197,11 @@ def main() -> None:
     p.add_argument("--windows", default="data/windows/*.jsonl")
     p.add_argument("--out", default=".")
     p.add_argument("--config", default="configs/default.json")
+    p.add_argument("--split", choices=["run", "stratified"], default="run",
+                   help="run = cross-day (generalization); stratified = in-distribution")
     a = p.parse_args()
     cfg = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else {}
-    m = train(a.windows, a.out, cfg)
+    m = train(a.windows, a.out, cfg, split_mode=a.split)
     print(json.dumps(m, indent=2))
 
 
