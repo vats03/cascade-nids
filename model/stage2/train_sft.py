@@ -53,25 +53,29 @@ def train(args) -> None:
 
     import tinker
 
+    def _sampler_path(sw) -> str:
+        return (getattr(sw, "path", None) or getattr(sw, "checkpoint_path", None)
+                or getattr(sw, "name", None) or str(sw))
+
+    Path(args.out).mkdir(parents=True, exist_ok=True)
     sc = tinker.ServiceClient()
     tc = sc.create_lora_training_client(base_model=BASE_MODEL, rank=args.rank).result()
+    sampler_path = None
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(data)
         for i in range(0, len(data), args.batch_size):
             batch = data[i:i + args.batch_size]
             tc.forward_backward(batch, loss_fn="cross_entropy").result()
             tc.optim_step(adam_params=tinker.AdamParams(learning_rate=args.lr)).result()
-        print(f"epoch {epoch + 1}/{args.epochs} complete")
-
-    tc.save_state(args.name).result()
-    sw = tc.save_weights_for_sampler(args.name).result()
-    # Record the sampler checkpoint path so evaluate_live.py can load this adapter.
-    sampler_path = (getattr(sw, "path", None) or getattr(sw, "checkpoint_path", None)
-                    or getattr(sw, "name", None) or str(sw))
-    Path(args.out).mkdir(parents=True, exist_ok=True)
-    (Path(args.out) / "sft_done.json").write_text(json.dumps(
-        {"name": args.name, "examples": len(data), "epochs": args.epochs,
-         "sampler_path": sampler_path}))
+        # Checkpoint every epoch so a stop (e.g. a background time cap) still leaves a
+        # usable adapter; the final one wins.
+        name = f"{args.name}-e{epoch + 1}"
+        tc.save_state(name).result()
+        sampler_path = _sampler_path(tc.save_weights_for_sampler(name).result())
+        (Path(args.out) / "sft_done.json").write_text(json.dumps(
+            {"name": name, "examples": len(data), "epochs_done": epoch + 1,
+             "epochs_total": args.epochs, "sampler_path": sampler_path}))
+        print(f"epoch {epoch + 1}/{args.epochs} complete; sampler_path={sampler_path}")
     print(f"SFT complete as '{args.name}'. sampler_path={sampler_path}\n"
           f"Export the adapter and delete the remote checkpoint (docs/TRAINING.md).")
 
