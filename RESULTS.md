@@ -33,3 +33,28 @@ difficulty.
 - Evasion variants folded into some runs (jitter expansion, decoy interleaving,
   low-and-slow) so a fraction of malicious windows land in the uncertain band.
 - More runs for a test set with real statistical weight.
+
+## P2b: Tier 1 on the hard dataset (mixed windows, evasion, beacon-like benign)
+
+- **Dataset:** 6 runs, 101 windows, 4 client hosts: bursty benign (workstation),
+  beacon-like benign (poller), pure malicious (implant), and a compromised host that
+  mixes benign work with low-rate C2. Evasion modes (none/jitter/decoy/slow) varied per run.
+
+| Metric | run_06 (held out, slow evasion) |
+|---|---|
+| PR-AUC | 1.00 |
+| Recall @ 1% FPR | 1.00 |
+| Gate miss rate | 0.00 |
+| Escalation rate | 0.0% |
+
+**Finding (evidence-backed).** The binary verdict is still trivial. Top features are
+`byte_ratio` and `unique_dst_ips`: every malicious window contacts a second destination
+(the C2, port 8443), so `unique_dst_ips` goes 1 to 2 and the tree separates perfectly,
+including the mostly-benign compromised windows. The beacon-like poller stays benign
+because it never contacts a second host, so periodicity alone does not fool the tree.
+
+**Conclusion.** On flow-window features, a calibrated tree is a near-perfect binary
+detector here, consistent with the NIDS literature. The LLM's value is therefore NOT the
+binary verdict. It is triage on malicious/escalated windows: localizing the few malicious
+flows inside a mostly-benign (compromised) window (evidence grounding), attributing the
+MITRE technique, and explaining. The tree gives only a window score and cannot do these.
