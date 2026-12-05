@@ -17,12 +17,30 @@ import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.frozen import FrozenEstimator
+from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import average_precision_score, roc_curve
 
 from pipeline.features import CATEGORICAL, FEATURES
 from model.stage1.gate import Thresholds, route
+
+
+class Stage1Model:
+    """LightGBM plus a prefit isotonic calibrator fitted on a held-out split.
+
+    Replaces CalibratedClassifierCV: it cross-validates even with FrozenEstimator,
+    which breaks on small calibration splits. Isotonic is monotonic, so ranking (and
+    thus PR-AUC/ROC) is preserved; only the probability values are calibrated."""
+
+    def __init__(self, model, iso):
+        self.model = model
+        self.iso = iso
+
+    def raw(self, X):
+        return self.model.predict_proba(X)[:, 1]
+
+    def predict_proba(self, X):
+        p = np.clip(self.iso.predict(self.raw(X)), 0.0, 1.0)
+        return np.column_stack([1.0 - p, p])
 
 
 def load_windows(windows_glob: str) -> pd.DataFrame:
@@ -99,8 +117,10 @@ def train(windows_glob: str, out_dir: str, cfg: dict) -> dict:
         deterministic=True, n_jobs=1, verbose=-1)
     model.fit(sp["train"][FEATURES], sp["train"]["label"], categorical_feature=CATEGORICAL)
 
-    calibrated = CalibratedClassifierCV(FrozenEstimator(model), method="isotonic")
-    calibrated.fit(sp["calib"][FEATURES], sp["calib"]["label"])
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0)
+    raw_calib = model.predict_proba(sp["calib"][FEATURES])[:, 1]
+    iso.fit(raw_calib, sp["calib"]["label"].to_numpy())
+    calibrated = Stage1Model(model, iso)
 
     budget = float(np.mean(cfg.get("gate", {}).get("target_escalation_rate", [0.05, 0.15])))
     p_thresh = calibrated.predict_proba(sp["thresh"][FEATURES])[:, 1]
