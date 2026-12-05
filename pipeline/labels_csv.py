@@ -68,13 +68,20 @@ def load_label_csv(path: str) -> dict:
     return index
 
 
-def label_flow_csv(flow: dict, index: dict, tol: float = 21600.0) -> str | None:
-    """Return the attack tag for a Zeek flow, or None if benign/unmatched."""
+def label_flow_csv(flow: dict, index: dict, tol: float | None = None) -> str | None:
+    """Return the attack tag for a Zeek flow, or None if benign/unmatched.
+
+    The join trusts the 5-tuple. The key includes the ephemeral source port, so it is
+    effectively unique per connection, and CIC-IDS2017 CSV timestamps are ambiguous and
+    mis-parse (FTP/SSH times come out scrambled), so gating on time wrongly drops true
+    matches (SSH-Patator went from 2951 to 0 with a 6h gate). With tol=None (default) the
+    nearest-in-time candidate's label is returned with no time gate; pass a numeric tol
+    only when the CSV timestamps are known-reliable and you want a time check."""
     k = _key(flow["orig_h"], flow["orig_p"], flow["resp_h"], flow["resp_p"], flow["proto"])
     cands = index.get(k)
     if not cands:
         return None
     best = min(cands, key=lambda tl: abs(tl[0] - flow["ts"]))
-    if best[0] == 0.0 or abs(best[0] - flow["ts"]) <= tol:
+    if tol is None or best[0] == 0.0 or abs(best[0] - flow["ts"]) <= tol:
         return best[1]
     return None

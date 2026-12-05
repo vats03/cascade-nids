@@ -20,6 +20,10 @@ def test_csv_label_join(tmp_path):
            "resp_p": 80, "proto": "tcp", "ts": 1499422500.0}
     assert label_flow_csv(atk, idx) == "DoS Hulk"
 
+    # 5-tuple trust: a far-off flow timestamp still matches (CIC CSV times are unreliable).
+    atk_bad_ts = {**atk, "ts": 0.0}
+    assert label_flow_csv(atk_bad_ts, idx) == "DoS Hulk"
+
     # Same flow with orig/resp reversed must still match (direction-agnostic).
     rev = {"orig_h": "205.174.165.73", "orig_p": 80, "resp_h": "192.168.10.5",
            "resp_p": 54321, "proto": "tcp", "ts": 1499422500.0}
