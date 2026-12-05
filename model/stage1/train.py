@@ -22,25 +22,7 @@ from sklearn.metrics import average_precision_score, roc_curve
 
 from pipeline.features import CATEGORICAL, FEATURES
 from model.stage1.gate import Thresholds, route
-
-
-class Stage1Model:
-    """LightGBM plus a prefit isotonic calibrator fitted on a held-out split.
-
-    Replaces CalibratedClassifierCV: it cross-validates even with FrozenEstimator,
-    which breaks on small calibration splits. Isotonic is monotonic, so ranking (and
-    thus PR-AUC/ROC) is preserved; only the probability values are calibrated."""
-
-    def __init__(self, model, iso):
-        self.model = model
-        self.iso = iso
-
-    def raw(self, X):
-        return self.model.predict_proba(X)[:, 1]
-
-    def predict_proba(self, X):
-        p = np.clip(self.iso.predict(self.raw(X)), 0.0, 1.0)
-        return np.column_stack([1.0 - p, p])
+from model.stage1.calibrated import Stage1Model
 
 
 def load_windows(windows_glob: str) -> pd.DataFrame:

@@ -15,6 +15,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
+from model.stage1.calibrated import Stage1Model  # noqa: F401  (registers class for unpickle)
 from model.stage1.gate import Thresholds, route
 from pipeline.features import CATEGORICAL, FEATURES
 
