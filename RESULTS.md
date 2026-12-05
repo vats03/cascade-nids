@@ -58,3 +58,31 @@ detector here, consistent with the NIDS literature. The LLM's value is therefore
 binary verdict. It is triage on malicious/escalated windows: localizing the few malicious
 flows inside a mostly-benign (compromised) window (evidence grounding), attributing the
 MITRE technique, and explaining. The tree gives only a window score and cannot do these.
+
+## P2c: Tier 1 on CIC-IDS2017 (real public benchmark, headline)
+
+- **Dataset:** CIC-IDS2017, all 5 days via the HF mirror, Zeek -> 60 s per-host windows ->
+  19 features, labels joined from the CICFlowMeter CSVs (5-tuple trust; CSV timestamps are
+  unreliable). 26,685 windows, 891 malicious (3.3%). PCAPs streamed and deleted after Zeek.
+- **Two splits reported** (train.py `--split`): stratified = standard in-distribution CIC
+  split (all attack types in train and test; optimistic, shares days); run = cross-day
+  (train on some days, test on a day whose attack types were never trained on).
+
+| Metric | In-distribution (stratified) | Cross-day (generalization) |
+|---|---|---|
+| PR-AUC | 0.65 | 0.10 |
+| Recall @ 1% FPR | 0.28 | 0.00 |
+| Gate miss rate | 2.2% | 11.1% |
+| Benign cleared by Stage 1 | 68% | 62% |
+| Escalated to Stage 2 | 34% | 38% |
+
+Cross-day split: train=Fri(DDoS/PortScan/Bot)+Mon(benign), calib=Thu, thresh=Tue, test=Wed(DoS).
+
+**Finding.** In-distribution, a calibrated tree on generic flow-window features detects
+known attack types only moderately (PR-AUC 0.65; 28% of attacks caught at a 1% false-alarm
+rate), not the inflated ~0.99 that leaky random-flow splits report. Across days it fails to
+generalize to unseen attack types (PR-AUC 0.10, recall@1%FPR 0.0), consistent with Arp et
+al. and Apruzzese et al. on ML-NIDS overfitting. This is the honest motivation for Stage 2:
+the tree does not trivially win on real data, and the testable question is whether an LLM
+reasoning over the flow sequence generalizes across attack types better than the tree. The
+cascade clears ~65% of benign at Stage 1 and escalates ~35% (most attacks) to the LLM.
