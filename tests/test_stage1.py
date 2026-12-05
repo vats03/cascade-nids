@@ -46,7 +46,7 @@ def test_train_runs_and_scores(tmp_path):
         (wdir / f"{rid}.jsonl").write_text("\n".join(json.dumps(x) for x in rows))
 
     cfg = {"seed": 42, "lightgbm": {"min_child_samples": 5},
-           "gate": {"target_escalation_rate": [0.05, 0.15],
+           "gate": {"benign_clear_fraction": 0.85,
                     "heuristics": {"dns_max_entropy": 3.8, "iat_cv_max": 0.2,
                                    "min_beacon_flows": 4}}}
     m = train(str(wdir / "*.jsonl"), str(tmp_path), cfg)
@@ -55,7 +55,9 @@ def test_train_runs_and_scores(tmp_path):
     assert m["n_windows"] == 120
     assert 0.0 <= m["pr_auc"] <= 1.0
     assert 0.0 <= m["recall_at_1pct_fpr"] <= 1.0
-    assert m["tau_low"] <= m["tau_high"]
+    assert 0.0 <= m["tau_low"] <= 0.5
+    assert 0.0 <= m["gate_miss_rate"] <= 1.0
+    assert 0.0 <= m["benign_clear_rate"] <= 1.0
     assert (tmp_path / "models" / "stage1.joblib").exists()
     assert (tmp_path / "models" / "thresholds.json").exists()
     # separable synthetic classes -> the model should do clearly better than chance

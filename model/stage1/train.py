@@ -84,19 +84,18 @@ def recall_at_fpr(y, p, target_fpr=0.01) -> float:
     return float(tpr[ok].max()) if ok.any() else 0.0
 
 
-def choose_thresholds(p_thresh: np.ndarray, budget: float, cfg: dict) -> Thresholds:
-    """Escalate the most-uncertain budget-fraction: a band of radius r around 0.5, where
-    r is the budget-quantile of |p-0.5| on the threshold split, capped at 0.3 (band
-    [0.2, 0.8]). When the model is confident (probabilities near 0/1), few or no windows
-    fall in the band, so escalation is below budget rather than collapsing to escalate
-    everything."""
-    if len(p_thresh):
-        r = min(0.3, float(np.quantile(np.abs(p_thresh - 0.5), budget)))
+def choose_tau_low(benign_probs: np.ndarray, clear_fraction: float, cfg: dict) -> Thresholds:
+    """Clear the confidently-benign bulk: tau_low is the clear_fraction-quantile of the
+    calibrated probability over BENIGN threshold-split windows, so ~clear_fraction of
+    benign traffic is cleared and the rest (low-confidence benign) plus everything more
+    suspicious is escalated to the LLM. Capped at 0.5 so clearly-malicious windows are
+    never cleared."""
+    if len(benign_probs):
+        lo = min(0.5, float(np.quantile(benign_probs, clear_fraction)))
     else:
-        r = 0.3
-    lo, hi = 0.5 - r, 0.5 + r
+        lo = 0.2
     h = cfg.get("gate", {}).get("heuristics", {})
-    return Thresholds(tau_low=lo, tau_high=hi,
+    return Thresholds(tau_low=lo,
                       dns_max_entropy=h.get("dns_max_entropy", 3.8),
                       iat_cv_max=h.get("iat_cv_max", 0.2),
                       min_beacon_flows=h.get("min_beacon_flows", 4))
@@ -128,23 +127,27 @@ def train(windows_glob: str, out_dir: str, cfg: dict) -> dict:
     iso.fit(raw_calib, sp["calib"]["label"].to_numpy())
     calibrated = Stage1Model(model, iso)
 
-    budget = float(np.mean(cfg.get("gate", {}).get("target_escalation_rate", [0.05, 0.15])))
-    p_thresh = calibrated.predict_proba(sp["thresh"][FEATURES])[:, 1]
-    taus = choose_thresholds(p_thresh, budget, cfg)
+    clear_fraction = float(cfg.get("gate", {}).get("benign_clear_fraction", 0.85))
+    thr = sp["thresh"]
+    p_thr = calibrated.predict_proba(thr[FEATURES])[:, 1]
+    benign_probs = p_thr[thr["label"].to_numpy() == 0]
+    taus = choose_tau_low(benign_probs, clear_fraction, cfg)
 
     test = sp["test"]
     p_test = calibrated.predict_proba(test[FEATURES])[:, 1]
     y_test = test["label"].to_numpy()
 
-    decisions, escalated, miss = [], 0, 0
+    escalated = miss = benign_cleared = 0
     for prob, (_, row) in zip(p_test, test.iterrows()):
         d, _ = route(float(prob), row[FEATURES].to_dict(), taus)
-        decisions.append(d)
         escalated += d == "ESCALATE"
         if row["label"] == 1 and d == "BENIGN":
             miss += 1
+        if row["label"] == 0 and d == "BENIGN":
+            benign_cleared += 1
     n_test = len(test)
     n_mal = int(y_test.sum())
+    n_ben = n_test - n_mal
 
     metrics = {
         "split_mode": sp["mode"],
@@ -154,9 +157,9 @@ def train(windows_glob: str, out_dir: str, cfg: dict) -> dict:
         "pr_auc": float(average_precision_score(y_test, p_test)) if n_mal else None,
         "recall_at_1pct_fpr": recall_at_fpr(y_test, p_test) if 0 < n_mal < n_test else None,
         "escalation_rate": escalated / n_test if n_test else None,
-        "gate_miss_rate": miss / n_mal if n_mal else None,
+        "gate_miss_rate": miss / n_mal if n_mal else None,      # malicious wrongly cleared
+        "benign_clear_rate": benign_cleared / n_ben if n_ben else None,  # benign handled by Stage 1
         "tau_low": taus.tau_low,
-        "tau_high": taus.tau_high,
     }
 
     out = Path(out_dir)

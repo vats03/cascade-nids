@@ -3,7 +3,7 @@ from model.stage2.verifiers import PARSE_FAIL_REWARD, evidence_f1, reward
 from pipeline.labels import window_label
 from pipeline.sanitize import WindowTokenizer, shannon_entropy
 
-T = Thresholds(tau_low=0.2, tau_high=0.8)
+T = Thresholds(tau_low=0.2)
 
 
 def test_window_label():
@@ -12,8 +12,10 @@ def test_window_label():
 
 
 def test_gate_routes():
-    assert route(0.9, {}, T)[0] == "MALICIOUS"
-    assert route(0.5, {}, T)[0] == "ESCALATE"
+    # Two-way cascade: clear only confident-benign; escalate everything else to the LLM.
+    assert route(0.9, {}, T)[0] == "ESCALATE"          # suspicious
+    assert route(0.5, {}, T)[0] == "ESCALATE"          # uncertain
+    assert route(0.1, {}, T)[0] == "BENIGN"            # confident benign -> cleared
     assert route(0.1, {"iat_cv": 0.05, "flow_count": 5}, T) == ("ESCALATE", "periodic_beacon")
     assert route(0.1, {"iat_cv": 0.05, "flow_count": 2}, T)[0] == "BENIGN"
 
