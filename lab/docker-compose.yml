@@ -49,7 +49,20 @@ services:
       DURATION_S: ${DURATION_S:-600}
     networks: { lab_net: { ipv4_address: 172.30.0.40 } }
 
-  implant:                           # MALICIOUS class (same image as workstation)
+  poller:                            # BENIGN but beacon-like (near-regular polling)
+    <<: *client
+    command: python -m roles.poller
+    depends_on: [target_env]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      TARGET_HOST: target_env
+      TARGET_DNS: 172.30.0.10
+      DURATION_S: ${DURATION_S:-600}
+      POLL_INTERVAL_S: ${POLL_INTERVAL_S:-20}
+    networks: { lab_net: { ipv4_address: 172.30.0.41 } }
+
+  implant:                           # MALICIOUS, pure (same image as the benign roles)
     <<: *client
     command: python -m roles.implant
     depends_on: [target_env, attacker_c2]
@@ -60,8 +73,26 @@ services:
       C2_DNS: 172.30.0.20
       TARGET_HOST: target_env
       SELF_IP: 172.30.0.30
+      EVASION: ${EVASION:-none}
     volumes: ["../data/runlogs:/runlogs"]
     networks: { lab_net: { ipv4_address: 172.30.0.30 } }
+
+  compromised:                       # MALICIOUS, mixed with benign work (the hard case)
+    <<: *client
+    command: python -m roles.compromised
+    depends_on: [target_env, attacker_c2]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      C2_HOST: attacker_c2
+      C2_DNS: 172.30.0.20
+      TARGET_HOST: target_env
+      TARGET_DNS: 172.30.0.10
+      SELF_IP: 172.30.0.50
+      EVASION: ${EVASION:-slow}
+      DURATION_S: ${DURATION_S:-600}
+    volumes: ["../data/runlogs:/runlogs"]
+    networks: { lab_net: { ipv4_address: 172.30.0.50 } }
 
   capture:
     build: ./capture
