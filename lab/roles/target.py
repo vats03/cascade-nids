@@ -1,8 +1,6 @@
 """Benign enterprise target: a small REST API plus a DNS resolver for lab names.
 Both the workstation (benign) and the implant talk to it, so destinations are shared
 across classes."""
-import threading
-
 import uvicorn
 from dnslib import QTYPE, RR, A, DNSRecord
 from dnslib.server import BaseResolver, DNSServer
@@ -35,4 +33,5 @@ class LabResolver(BaseResolver):
 
 if __name__ == "__main__":
     DNSServer(LabResolver(), port=53, address="0.0.0.0").start_thread()
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="warning")
+    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="warning",
+                ssl_keyfile="/app/key.pem", ssl_certfile="/app/cert.pem")

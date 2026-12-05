@@ -20,8 +20,11 @@ x-client: &client          # shared build so benign and malicious are identical 
   environment:
     RUN_ID: ${RUN_ID:-run_01}
     SEED: ${SEED:-42}
-    C2_HOST: 172.30.0.20
-    TARGET_HOST: 172.30.0.10
+    # Hostnames for HTTPS (so TLS SNI appears); IPs for the raw DNS-server queries.
+    C2_HOST: attacker_c2
+    C2_DNS: 172.30.0.20
+    TARGET_HOST: target_env
+    TARGET_DNS: 172.30.0.10
 
 services:
   target_env:
@@ -41,7 +44,8 @@ services:
     environment:
       RUN_ID: ${RUN_ID:-run_01}
       SEED: ${SEED:-42}
-      TARGET_HOST: 172.30.0.10
+      TARGET_HOST: target_env
+      TARGET_DNS: 172.30.0.10
       DURATION_S: ${DURATION_S:-600}
     networks: { lab_net: { ipv4_address: 172.30.0.40 } }
 
