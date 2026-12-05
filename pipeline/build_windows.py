@@ -14,6 +14,7 @@ from .labels import label_flow, load_runlog, window_label
 from .labels_csv import label_flow_csv, load_label_csv
 from .loader import load_flows
 from .serialize import serialize_window
+from .taxonomy import classify
 from .windowing import make_windows
 from .zeek_runner import run_zeek
 
@@ -45,8 +46,12 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
             mitres = [tag_flow(f) for f in w["flows"]]
             n_flows += len(w["flows"])
             n_matched += sum(1 for m in mitres if m is not None)
-            label, mitre = window_label(mitres)
+            label, mitre_tag = window_label(mitres)
             n_mal += label == "MALICIOUS"
+            # Normalize the raw tag (dataset label or MITRE id) to canonical taxonomy.
+            # MITRE is the model target; OWASP/CVE are deterministic lookups, not guesses.
+            tax = classify(mitre_tag)
+            mitre = tax["mitre"][0] if tax["mitre"] else None
             # 1-indexed positions of the malicious flows = evidence-flow ground truth,
             # matching the FLOW NN numbering in the serialized text.
             evidence_flows = [i + 1 for i, m in enumerate(mitres) if m is not None]
@@ -59,6 +64,9 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
                 "start_ts": w["start_ts"],
                 "label": label,
                 "mitre": mitre,
+                "mitre_label": mitre_tag,
+                "taxonomy": {"mitre": tax["mitre"], "owasp_web": tax["owasp_web"],
+                             "cve": tax["cve"]},
                 "evidence_flows": evidence_flows,
                 "features": compute_features(w["flows"]),
                 "serialized_text": text,
