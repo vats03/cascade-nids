@@ -26,9 +26,14 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
     flows = load_flows(zdir)
     windows = make_windows(flows, cidrs, pcap=Path(pcap).name)
 
-    # Label source: a CICFlowMeter-style CSV (public datasets) or the lab run-log.
+    # Label source: CICFlowMeter-style CSV(s) (public datasets) or the lab run-log.
+    # label_csv may be a comma-separated list (a day's PCAP can have several CSVs,
+    # e.g. Friday morning + afternoon-PortScan + afternoon-DDoS).
     if label_csv:
-        csv_index = load_label_csv(label_csv)
+        csv_index: dict = {}
+        for p in (s.strip() for s in label_csv.split(",") if s.strip()):
+            for k, v in load_label_csv(p).items():
+                csv_index.setdefault(k, []).extend(v)
         tag_flow = lambda f: label_flow_csv(f, csv_index)
     else:
         runlog = load_runlog(runlog_path)
