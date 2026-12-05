@@ -14,14 +14,30 @@ import base64
 from common import net
 from roles import runlog
 
-BENIGN_ENDPOINTS = ("/api/health", "/api/data", "/api/update")
+BENIGN_ENDPOINTS = ("/api/health", "/api/data", "/api/update", "/", "/assets/7")
+
+
+def parse_dests(s: str) -> list[tuple[str, str]]:
+    """Parse 'target_env:8000,ext1:443,ext2:443' into [(name, port), ...]."""
+    out = []
+    for d in s.split(","):
+        d = d.strip()
+        if not d:
+            continue
+        name, _, port = d.partition(":")
+        out.append((name, port or "443"))
+    return out
 
 
 # ---- benign (unlogged) ----
-def benign_poll(target_name: str, rng) -> None:
+def benign_poll(dests: list[tuple[str, str]], rng) -> None:
+    """One benign request to a randomly chosen legitimate destination. Spreading benign
+    traffic across several destinations removes the 'new destination == malicious' signal
+    so the C2 is just one more IP among many."""
+    name, port = rng.choice(dests)
     ep = rng.choice(BENIGN_ENDPOINTS)
     try:
-        net.http_get(f"https://{target_name}:8000{ep}")
+        net.http_get(f"https://{name}:{port}{ep}")
     except Exception:
         pass
 

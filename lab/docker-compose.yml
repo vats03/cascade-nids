@@ -25,6 +25,7 @@ x-client: &client          # shared build so benign and malicious are identical 
     C2_DNS: 172.30.0.20
     TARGET_HOST: target_env
     TARGET_DNS: 172.30.0.10
+    BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
 
 services:
   target_env:
@@ -37,6 +38,18 @@ services:
     command: python -m roles.c2
     networks: { lab_net: { ipv4_address: 172.30.0.20 } }
 
+  ext1:                              # legitimate external service (benign destination)
+    <<: *client
+    command: python -m roles.websvc
+    environment: { PORT: "443" }
+    networks: { lab_net: { ipv4_address: 172.30.0.60 } }
+
+  ext2:                              # legitimate external service (benign destination)
+    <<: *client
+    command: python -m roles.websvc
+    environment: { PORT: "443" }
+    networks: { lab_net: { ipv4_address: 172.30.0.61 } }
+
   workstation:                       # BENIGN class
     <<: *client
     command: python -m roles.workstation
@@ -46,6 +59,7 @@ services:
       SEED: ${SEED:-42}
       TARGET_HOST: target_env
       TARGET_DNS: 172.30.0.10
+      BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
       DURATION_S: ${DURATION_S:-600}
     networks: { lab_net: { ipv4_address: 172.30.0.40 } }
 
@@ -74,6 +88,7 @@ services:
       TARGET_HOST: target_env
       SELF_IP: 172.30.0.30
       EVASION: ${EVASION:-none}
+      BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
     volumes: ["../data/runlogs:/runlogs"]
     networks: { lab_net: { ipv4_address: 172.30.0.30 } }
 
@@ -90,6 +105,7 @@ services:
       TARGET_DNS: 172.30.0.10
       SELF_IP: 172.30.0.50
       EVASION: ${EVASION:-slow}
+      BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
       DURATION_S: ${DURATION_S:-600}
     volumes: ["../data/runlogs:/runlogs"]
     networks: { lab_net: { ipv4_address: 172.30.0.50 } }
