@@ -16,7 +16,8 @@ import random
 from pathlib import Path
 
 RENDERER_NAME = "tml_v0"
-BASE_MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
+TOKENIZER_MODEL = "thinkingmachines/Inkling-2-Mini"   # tml-renderers tokenizer key
+BASE_MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"   # free-tier LoRA training id
 
 
 def load_examples(path: str) -> list[dict]:
@@ -29,7 +30,7 @@ def build_datums(examples: list[dict], max_length: int):
     from tinker_cookbook import renderers, supervised, tokenizer_utils
     from tinker_cookbook.renderers import Message, TrainOnWhat
 
-    tok = tokenizer_utils.get_tokenizer(RENDERER_NAME)
+    tok = tokenizer_utils.get_tokenizer(TOKENIZER_MODEL)
     renderer = renderers.get_renderer(RENDERER_NAME, tok)
     data = []
     for ex in examples:
