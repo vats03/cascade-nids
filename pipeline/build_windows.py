@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .features import compute_features
 from .labels import label_flow, load_runlog, window_label
+from .labels_csv import label_flow_csv, load_label_csv
 from .loader import load_flows
 from .serialize import serialize_window
 from .windowing import make_windows
@@ -18,12 +19,19 @@ from .zeek_runner import run_zeek
 
 
 def build(pcap: str, runlog_path: str, internal_net: str, out: str,
-          zeek_dir: str | None = None) -> int:
+          zeek_dir: str | None = None, label_csv: str | None = None) -> int:
     cidrs = [c.strip() for c in internal_net.split(",")]
     zdir = Path(zeek_dir) if zeek_dir else run_zeek(Path(pcap), Path("data/zeek") / Path(pcap).stem)
     flows = load_flows(zdir)
     windows = make_windows(flows, cidrs, pcap=Path(pcap).name)
-    runlog = load_runlog(runlog_path)
+
+    # Label source: a CICFlowMeter-style CSV (public datasets) or the lab run-log.
+    if label_csv:
+        csv_index = load_label_csv(label_csv)
+        tag_flow = lambda f: label_flow_csv(f, csv_index)
+    else:
+        runlog = load_runlog(runlog_path)
+        tag_flow = lambda f: label_flow(f, runlog)
 
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,10 +39,12 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
     fdir.mkdir(parents=True, exist_ok=True)
 
     run_id = Path(pcap).stem
-    n_mal = 0
+    n_mal = n_matched = n_flows = 0
     with out_path.open("w") as fh:
         for w in windows:
-            mitres = [label_flow(f, runlog) for f in w["flows"]]
+            mitres = [tag_flow(f) for f in w["flows"]]
+            n_flows += len(w["flows"])
+            n_matched += sum(1 for m in mitres if m is not None)
             label, mitre = window_label(mitres)
             n_mal += label == "MALICIOUS"
             text, forensics = serialize_window(w, cidrs)
@@ -49,7 +59,9 @@ def build(pcap: str, runlog_path: str, internal_net: str, out: str,
                 "features": compute_features(w["flows"]),
                 "serialized_text": text,
             }) + "\n")
-    print(f"wrote {len(windows)} windows ({n_mal} malicious) to {out_path}")
+    match_pct = (100.0 * n_matched / n_flows) if n_flows else 0.0
+    print(f"wrote {len(windows)} windows ({n_mal} malicious) to {out_path}; "
+          f"{n_matched}/{n_flows} flows matched a malicious label ({match_pct:.1f}%)")
     return len(windows)
 
 
@@ -60,8 +72,9 @@ def main() -> None:
     p.add_argument("--internal-net", required=True, help="comma-separated CIDRs")
     p.add_argument("--out", default="data/windows.jsonl")
     p.add_argument("--zeek-dir", default=None, help="skip Zeek, use existing logs")
+    p.add_argument("--label-csv", default=None, help="CICFlowMeter-style labelled-flow CSV")
     a = p.parse_args()
-    build(a.pcap, a.runlog, a.internal_net, a.out, a.zeek_dir)
+    build(a.pcap, a.runlog, a.internal_net, a.out, a.zeek_dir, a.label_csv)
 
 
 if __name__ == "__main__":
