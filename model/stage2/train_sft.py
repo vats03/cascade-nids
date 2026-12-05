@@ -64,12 +64,16 @@ def train(args) -> None:
         print(f"epoch {epoch + 1}/{args.epochs} complete")
 
     tc.save_state(args.name).result()
-    tc.save_weights_and_get_sampling_client(args.name).result()
+    sw = tc.save_weights_for_sampler(args.name).result()
+    # Record the sampler checkpoint path so evaluate_live.py can load this adapter.
+    sampler_path = (getattr(sw, "path", None) or getattr(sw, "checkpoint_path", None)
+                    or getattr(sw, "name", None) or str(sw))
     Path(args.out).mkdir(parents=True, exist_ok=True)
     (Path(args.out) / "sft_done.json").write_text(json.dumps(
-        {"name": args.name, "examples": len(data), "epochs": args.epochs}))
-    print(f"SFT complete as '{args.name}'. Export the adapter and delete the remote "
-          f"checkpoint (see docs/TRAINING.md) to keep storage clean.")
+        {"name": args.name, "examples": len(data), "epochs": args.epochs,
+         "sampler_path": sampler_path}))
+    print(f"SFT complete as '{args.name}'. sampler_path={sampler_path}\n"
+          f"Export the adapter and delete the remote checkpoint (docs/TRAINING.md).")
 
 
 def main() -> None:
