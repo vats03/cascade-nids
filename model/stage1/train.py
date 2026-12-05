@@ -85,10 +85,16 @@ def recall_at_fpr(y, p, target_fpr=0.01) -> float:
 
 
 def choose_thresholds(p_thresh: np.ndarray, budget: float, cfg: dict) -> Thresholds:
-    """Pick tau_low/tau_high so ~budget of threshold-split windows land in the escalate
-    band (a symmetric percentile band of width = budget around the median)."""
-    lo = float(np.quantile(p_thresh, max(0.0, 0.5 - budget / 2)))
-    hi = float(np.quantile(p_thresh, min(1.0, 0.5 + budget / 2)))
+    """Escalate the most-uncertain budget-fraction: a band of radius r around 0.5, where
+    r is the budget-quantile of |p-0.5| on the threshold split, capped at 0.3 (band
+    [0.2, 0.8]). When the model is confident (probabilities near 0/1), few or no windows
+    fall in the band, so escalation is below budget rather than collapsing to escalate
+    everything."""
+    if len(p_thresh):
+        r = min(0.3, float(np.quantile(np.abs(p_thresh - 0.5), budget)))
+    else:
+        r = 0.3
+    lo, hi = 0.5 - r, 0.5 + r
     h = cfg.get("gate", {}).get("heuristics", {})
     return Thresholds(tau_low=lo, tau_high=hi,
                       dns_max_entropy=h.get("dns_max_entropy", 3.8),
