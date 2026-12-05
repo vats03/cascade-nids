@@ -60,24 +60,33 @@ def train(args) -> None:
     Path(args.out).mkdir(parents=True, exist_ok=True)
     sc = tinker.ServiceClient()
     tc = sc.create_lora_training_client(base_model=BASE_MODEL, rank=args.rank).result()
-    sampler_path = None
+    sampler_path = state_name = None
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(data)
         for i in range(0, len(data), args.batch_size):
             batch = data[i:i + args.batch_size]
             tc.forward_backward(batch, loss_fn="cross_entropy").result()
             tc.optim_step(adam_params=tinker.AdamParams(learning_rate=args.lr)).result()
-        # Checkpoint every epoch so a stop (e.g. a background time cap) still leaves a
-        # usable adapter; the final one wins.
+        # Storage hygiene (Tinker free tier: 100 GB / 100 checkpoints):
+        # - sampler weights every epoch (safety + eval), with a TTL so they auto-expire;
+        # - the heavy optimizer state only at the final epoch (needed only to resume into
+        #   GRPO), also with a TTL. So a mid-run stop still leaves a usable adapter, and
+        #   nothing lingers past the TTL.
         name = f"{args.name}-e{epoch + 1}"
-        tc.save_state(name).result()
-        sampler_path = _sampler_path(tc.save_weights_for_sampler(name).result())
+        final = (epoch + 1 == args.epochs)
+        if final:
+            tc.save_state(name, ttl_seconds=args.ttl).result()
+            state_name = name
+        sampler_path = _sampler_path(
+            tc.save_weights_for_sampler(name, ttl_seconds=args.ttl).result())
         (Path(args.out) / "sft_done.json").write_text(json.dumps(
             {"name": name, "examples": len(data), "epochs_done": epoch + 1,
-             "epochs_total": args.epochs, "sampler_path": sampler_path}))
+             "epochs_total": args.epochs, "sampler_path": sampler_path,
+             "state_name": state_name, "ttl_seconds": args.ttl}))
         print(f"epoch {epoch + 1}/{args.epochs} complete; sampler_path={sampler_path}")
     print(f"SFT complete as '{args.name}'. sampler_path={sampler_path}\n"
-          f"Export the adapter and delete the remote checkpoint (docs/TRAINING.md).")
+          f"Checkpoints carry a {args.ttl}s TTL; delete sooner with `tinker checkpoint "
+          f"delete` to free the free-tier quota (docs/TRAINING.md).")
 
 
 def main() -> None:
@@ -91,6 +100,7 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--max-length", type=int, default=8192)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--ttl", type=int, default=21600, help="checkpoint TTL seconds (auto-expire)")
     p.add_argument("--dry-run", action="store_true", help="build Datums only; no Tinker calls")
     train(p.parse_args())
 
