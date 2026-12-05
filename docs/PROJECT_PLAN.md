@@ -32,18 +32,41 @@ Words this project does not use: "production-ready", "line-rate", "microsecond",
 
 Every milestone ends with something that works and can be shown on its own.
 
+**Get a real number fast:** build through M3 first and read the LightGBM result on a
+held-out implant variant. If the tree already saturates, the LLM has little to add and
+you learned it cheaply. The numbers that count come from the held-out variant and a
+cross-source test (train lab / test CIC-IDS2017), not from the in-distribution split.
+
 ### M1. Attack lab and labelled telemetry
 
-**Lab (`lab/`)** runs four services on one internal Docker network:
+**The make-or-break data decision: same-stack capture.** Benign and malicious
+traffic must be indistinguishable except by behavior. If benign traffic comes from
+one tool and malicious from another, the model learns the fingerprint (TTL, TCP
+options, TLS/JA4, header order), scores ~99% here and ~0% on real traffic. This is
+enforced structurally, not by discipline:
 
-1. `target_env`: mock REST API, DNS, SSH endpoint, plus a benign traffic generator.
-2. `attacker_c2`: HTTPS tasking server and a DNS TXT channel.
-3. `implant`: a scripted state machine. Recon, then HTTPS beacons with 20-35% jitter, then a fallback to DNS TXT on HTTP 403, then chunked exfiltration. It writes a JSONL run-log of every action with its UTC time, 5-tuple and MITRE ID.
-4. `capture`: tcpdump on the **lab bridge interface** (host network mode, bridge named `agentic_br0`).
+- **One image for all clients (`lab/Dockerfile`).** The benign `workstation` and the
+  malicious `implant` run from the same image with the same libraries (`common/net.py`),
+  so their packet- and TLS-level fingerprints are identical. Neither role has its own
+  HTTP/DNS code.
+- **Shared destinations.** Both talk to `target_env`; the implant additionally talks to
+  `attacker_c2`. IP tokens are masked per window (M2), so the model cannot key on the
+  C2 address and must use behavior.
+- **Capture on the bridge, not the implant namespace.** `capture` runs `tcpdump` on
+  `agentic_br0` (host network mode), so benign and attack traffic land in one PCAP.
+  Do **not** use `network_mode: service:implant`; that records only the implant.
 
-> Fix vs. original blueprint: the capture container must not share the implant's network namespace. That setup only records implant traffic, so all benign data would come from a different source and the model would learn "which source" instead of "malicious or not". Capturing on the bridge puts benign and attack traffic in the same PCAP.
+**Lab services** (`lab/roles/`):
 
-**Benign realism:** the benign generator must also use HTTPS, DNS and periodic polling (for example health checks, update checks, telemetry). Otherwise "periodic HTTPS" alone becomes the label.
+1. `target_env`: REST API (`/api/health`, `/api/data`, `/api/update`) and a DNS resolver.
+2. `attacker_c2`: HTTPS tasking/exfil sink (`/telemetry`) and a DNS TXT channel.
+3. `workstation` (BENIGN): periodic HTTPS + DNS at jittered human-ish intervals.
+4. `implant` (MALICIOUS): RECON -> BEACON (20-35% jitter) -> DNS_FALLBACK (on 403) ->
+   EXFIL (chunked base64). Writes a JSONL run-log of every action with UTC time,
+   5-tuple and MITRE ID. This run-log is the ground truth.
+
+**Benign realism:** the workstation also uses HTTPS, DNS and periodic polling, so
+"periodic HTTPS" alone cannot be the label.
 
 **Public data (optional, after lab works):** CIC-IDS2017 from `bencorn/CICIDS2017` (`pcaps/<Day>-WorkingHours.pcap`, labels in `csvs/GeneratedLabelledFlows.zip`). CTU-13 from `https://mcfp.felk.cvut.cz/publicDatasets/CTU-13-Dataset/` (PCAPs are botnet-only, so use them only as extra malicious examples, never as a benign source).
 

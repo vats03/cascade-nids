@@ -1,4 +1,7 @@
-# Isolated attack lab. Lab-only: the implant targets hardcoded lab addresses.
+# Isolated attack lab. Benign (workstation) and malicious (implant) clients run from
+# the SAME image (../lab/Dockerfile) with the same libraries, so the only difference
+# between classes is behavior, not fingerprint. Capture is on the bridge, not the
+# implant's namespace, so benign and attack traffic share one PCAP.
 name: agentic_lab
 
 networks:
@@ -11,36 +14,47 @@ networks:
       config:
         - subnet: 172.30.0.0/24
 
+x-client: &client          # shared build so benign and malicious are identical images
+  build: { context: ., dockerfile: Dockerfile }
+  platform: linux/arm64
+  environment:
+    RUN_ID: ${RUN_ID:-run_01}
+    SEED: ${SEED:-42}
+    C2_HOST: 172.30.0.20
+    TARGET_HOST: 172.30.0.10
+
 services:
   target_env:
-    build: ./target_env
-    platform: linux/arm64
+    <<: *client
+    command: python -m roles.target
     networks: { lab_net: { ipv4_address: 172.30.0.10 } }
 
   attacker_c2:
-    build: ./attacker_c2
-    platform: linux/arm64
+    <<: *client
+    command: python -m roles.c2
     networks: { lab_net: { ipv4_address: 172.30.0.20 } }
 
-  implant:
-    build: ./implant
-    platform: linux/arm64
-    depends_on: [target_env, attacker_c2]
+  workstation:                       # BENIGN class
+    <<: *client
+    command: python -m roles.workstation
+    depends_on: [target_env]
     environment:
-      C2_HOST: 172.30.0.20
-      TARGET_HOST: 172.30.0.10
       RUN_ID: ${RUN_ID:-run_01}
       SEED: ${SEED:-42}
+      TARGET_HOST: 172.30.0.10
+      DURATION_S: ${DURATION_S:-600}
+    networks: { lab_net: { ipv4_address: 172.30.0.40 } }
+
+  implant:                           # MALICIOUS class (same image as workstation)
+    <<: *client
+    command: python -m roles.implant
+    depends_on: [target_env, attacker_c2]
     volumes: ["../data/runlogs:/runlogs"]
     networks: { lab_net: { ipv4_address: 172.30.0.30 } }
 
-  # Captures on the bridge (host netns of the OrbStack VM), so benign and
-  # attack traffic land in the same PCAP. Do NOT use network_mode service:implant.
   capture:
     build: ./capture
     network_mode: host
     cap_add: [NET_ADMIN, NET_RAW]
-    environment:
-      IFACE: agentic_br0
-      RUN_ID: ${RUN_ID:-run_01}
+    environment: { IFACE: agentic_br0, RUN_ID: "${RUN_ID:-run_01}" }
     volumes: ["../data/pcaps:/pcaps"]
