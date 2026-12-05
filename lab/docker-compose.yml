@@ -53,6 +53,13 @@ services:
     <<: *client
     command: python -m roles.implant
     depends_on: [target_env, attacker_c2]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      C2_HOST: attacker_c2
+      C2_DNS: 172.30.0.20
+      TARGET_HOST: target_env
+      SELF_IP: 172.30.0.30
     volumes: ["../data/runlogs:/runlogs"]
     networks: { lab_net: { ipv4_address: 172.30.0.30 } }
 

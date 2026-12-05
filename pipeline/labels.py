@@ -32,8 +32,13 @@ def load_runlog(path: str | Path) -> list[dict]:
 
 
 def label_flow(flow: dict, runlog: list[dict], tol: float = TIME_TOLERANCE_S) -> str | None:
-    """Return the MITRE technique if the flow matches a malicious action, else None."""
+    """Return the MITRE technique if the flow matches a malicious action, else None.
+
+    Matches destination, port, proto and time, and also source IP when the run-log
+    records it, so benign traffic to a shared destination is not mislabelled."""
     for r in runlog:
+        if r.get("src_ip") and flow["orig_h"] != r["src_ip"]:
+            continue
         if (flow["resp_h"] == r.get("dst_ip")
                 and flow["resp_p"] == int(r.get("dst_port", -1))
                 and flow["proto"] == r.get("proto")

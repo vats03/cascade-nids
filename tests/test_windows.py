@@ -54,8 +54,9 @@ def test_full_pipeline(tmp_path):
     runlog.write_text("\n".join(json.dumps({
         "ts_utc": __import__("datetime").datetime.fromtimestamp(
             ts, __import__("datetime").timezone.utc).isoformat(),
-        "dst_ip": "172.30.0.20", "dst_port": 8443, "proto": "tcp",
-        "state": "BEACON", "mitre": "T1071.001"}) for ts in (1002.0, 1010.0, 1018.0)))
+        "src_ip": "172.30.0.30", "dst_ip": "172.30.0.20", "dst_port": 8443,
+        "proto": "tcp", "state": "BEACON",
+        "mitre": "T1071.001"}) for ts in (1002.0, 1010.0, 1018.0)))
 
     flows = load_flows(zdir)
     assert len(flows) == 5
@@ -74,6 +75,12 @@ def test_full_pipeline(tmp_path):
     ben_lbl = window_label([label_flow(f, load_runlog(runlog)) for f in ben["flows"]])
     assert mal_lbl == ("MALICIOUS", "T1071.001")
     assert ben_lbl == ("BENIGN", None)
+
+    # Source disambiguation: a benign flow to the same dst/port/time as a malicious
+    # run-log entry but from a different host must NOT be labelled malicious.
+    benign_collision = {"orig_h": "172.30.0.40", "resp_h": "172.30.0.20", "resp_p": 8443,
+                        "proto": "tcp", "ts": 1002.0}
+    assert label_flow(benign_collision, load_runlog(runlog)) is None
 
     feats = compute_features(mal["flows"])
     assert feats["flow_count"] == 3
