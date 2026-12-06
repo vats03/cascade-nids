@@ -36,10 +36,12 @@ def _target(w: dict) -> dict:
     mitre = w.get("mitre")
     ev = w.get("evidence_flows", [])
     f = w["features"]
+    # Keep reasoning short: the flow indices live in evidence_flows, so do NOT repeat the
+    # full list in prose (that bloated outputs and truncated the JSON at inference).
     reasoning = (
-        f"{len(ev)} of {int(f['flow_count'])} flows are malicious (flows {ev}); "
-        f"inter-arrival cv={f['iat_cv']:.2f}, dns_max_entropy={f['dns_max_entropy']:.2f}, "
-        f"unique destinations={int(f['unique_dst_ips'])}. Pattern attributed to {mitre}."
+        f"{len(ev)} of {int(f['flow_count'])} flows show the malicious pattern; "
+        f"IAT cv={f['iat_cv']:.2f}, DNS entropy={f['dns_max_entropy']:.2f}, "
+        f"{int(f['unique_dst_ips'])} destinations. Technique {mitre}."
     )
     return {"verdict": "MALICIOUS",
             "severity": _SEVERITY.get(mitre, "HIGH"),
