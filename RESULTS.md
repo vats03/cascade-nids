@@ -86,3 +86,30 @@ al. and Apruzzese et al. on ML-NIDS overfitting. This is the honest motivation f
 the tree does not trivially win on real data, and the testable question is whether an LLM
 reasoning over the flow sequence generalizes across attack types better than the tree. The
 cascade clears ~65% of benign at Stage 1 and escalates ~35% (most attacks) to the LLM.
+
+## P4: Stage 2 (fine-tuned Inkling-2-Mini) first result
+
+- **Model:** Inkling-2-Mini, LoRA rank 32, SFT 2 epochs (of 3; cut by the free-tier 2h
+  cap, epoch-2 adapter used), batch 16, lr 1e-4, temperature 0.0 at inference.
+- **Train data:** 2,500 balanced escalated windows from CIC-2017 days Fri/Mon/Thu/Tue.
+- **Eval:** 100 held-out windows from **Wednesday** (72 malicious / 28 benign), a day whose
+  attacks were NOT in SFT training. Balanced subset, not the ~3% natural base rate.
+
+| Metric | Fine-tuned (epoch 2) | Base (zero-shot) |
+|---|---|---|
+| JSON validity | 1.00 | [running] |
+| Verdict F1 | 0.99 | [running] |
+| Verdict precision / recall | 0.99 / 0.99 | [running] |
+| Evidence F1 (flow localization) | 0.93 | [running] |
+| MITRE accuracy | 0.085 | [running] |
+| Hallucination rate | 0.00 | [running] |
+
+**Finding.** On a held-out day where the Tier-1 tree failed to generalize (cross-day
+PR-AUC 0.10), the fine-tuned LLM reaches verdict F1 0.99 and localizes the malicious flows
+at 0.93 F1 with zero hallucinated flows. This is the project's core positive result: the
+LLM generalizes the detect-and-localize task across attack types far better than the
+gradient-boosted tree. MITRE technique attribution stays low (0.085) because Wednesday's
+dominant technique (T1499) never appears in SFT training, the same unseen-type gap, so
+attribution needs the technique represented in training. Caveats: balanced eval subset
+(not base-rate), epoch 2 of 3, 100 windows. The base-model comparison (same set) quantifies
+how much of this the fine-tune is responsible for.
