@@ -70,7 +70,9 @@ def main() -> None:
         prompt = r.build_generation_prompt(msgs[:-1])
         resp = sc.sample(prompt, num_samples=1, sampling_params=sp).result()
         msg, _ = r.parse_response(_sampled_tokens(resp))
-        completion = getattr(msg, "content", "") or ""
+        # parse_response returns a dict {"role","content"}; content is the model's text.
+        completion = (msg.get("content") if isinstance(msg, dict)
+                      else getattr(msg, "content", "")) or ""
         n_flows = ex["messages"][1]["content"].count("FLOW ")
         preds.append({"completion": completion, "gold": gold, "n_flows": n_flows})
 
