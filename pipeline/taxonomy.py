@@ -23,6 +23,8 @@ Sources verified 2026-12-05:
 """
 from __future__ import annotations
 
+import re
+
 MITRE_NAMES = {
     "T1071.001": "Application Layer Protocol: Web Protocols",
     "T1071.004": "Application Layer Protocol: DNS",
@@ -103,6 +105,16 @@ _ALIASES = {
 }
 
 
+def _norm(s: str) -> str:
+    """Normalize a label so dash/encoding/spacing variants match (CIC web-attack labels
+    use a Windows-1252 dash that arrives as a replacement char)."""
+    return re.sub(r"[^a-z0-9]+", " ", str(s).lower()).strip()
+
+
+# Aliases keyed by normalized label, so "Web Attack <dash> XSS" matches whatever the dash is.
+_ALIASES_NORM = {_norm(k): v for k, v in _ALIASES.items()}
+
+
 def classify(label: str | None) -> dict:
     """Return taxonomy for a dataset label or a MITRE id. OWASP/CVE are lookups, not guesses."""
     if not label:
@@ -116,7 +128,7 @@ def classify(label: str | None) -> dict:
                 return {"label": key, **tax, "mitre_names": [MITRE_NAMES[m] for m in tax["mitre"]]}
         return {"label": mid, "mitre": [mid], "owasp_web": None, "cve": [],
                 "mitre_names": [MITRE_NAMES[mid]]}
-    key = _ALIASES.get(s.lower())
+    key = _ALIASES_NORM.get(_norm(s))
     if key in (None, "normal"):
         tax = _TAX["benign"]
         return {"label": "BENIGN" if key == "normal" else s, **tax, "mitre_names": []}

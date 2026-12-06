@@ -28,3 +28,12 @@ def test_mitre_id_passthrough_and_benign():
     assert classify("T1071.004")["mitre_names"] == ["Application Layer Protocol: DNS"]
     assert primary_mitre("BENIGN") is None
     assert classify(None)["label"] == "BENIGN"
+
+
+def test_web_attack_dash_variants_normalize():
+    # CIC labels use a non-UTF8 dash; all variants must map to the web-attack taxonomy.
+    for lab in ["Web Attack � Brute Force", "Web Attack – Brute Force",
+                "Web Attack - Brute Force"]:
+        assert classify(lab)["owasp_web"] == "A07:2021"
+    for lab in ["Web Attack � XSS", "Web Attack � Sql Injection"]:
+        assert classify(lab)["owasp_web"] == "A03:2021"
