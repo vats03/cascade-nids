@@ -42,6 +42,9 @@ def main() -> None:
     ap.add_argument("--out", default="reports/stage2_eval.json")
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--max-tokens", type=int, default=300)
+    ap.add_argument("--effort", type=float, default=0.9,
+                    help="thinking effort for build_generation_prompt; lower = less "
+                         "chain-of-thought (fairer base-model baseline)")
     ap.add_argument("--limit", type=int, default=300)
     a = ap.parse_args()
 
@@ -67,7 +70,7 @@ def main() -> None:
     for ex in exs:
         msgs = [Message(role=m["role"], content=m["content"]) for m in ex["messages"]]
         gold = json.loads(ex["messages"][-1]["content"])
-        prompt = r.build_generation_prompt(msgs[:-1])
+        prompt = r.build_generation_prompt(msgs[:-1], effort=a.effort)
         resp = sc.sample(prompt, num_samples=1, sampling_params=sp).result()
         msg, _ = r.parse_response(_sampled_tokens(resp))
         # parse_response returns a dict {"role","content"}; content is the model's text.
