@@ -11,7 +11,7 @@ PARSE_FAIL_REWARD = -3.0
 def parse(completion: str) -> Verdict | None:
     try:
         return Verdict.model_validate(json.loads(completion))
-    except (json.JSONDecodeError, ValidationError):
+    except (json.JSONDecodeError, ValidationError, TypeError, ValueError):
         return None
 
 

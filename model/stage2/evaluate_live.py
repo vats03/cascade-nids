@@ -20,6 +20,22 @@ RENDERER_NAME = "tml_v0"
 BASE_MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
 
 
+def _to_text(c) -> str:
+    """parse_response content may be a str or a list of segments (strings or
+    {"text"/"content": ...} dicts), depending on thinking mode. Normalize to a string."""
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        parts = []
+        for seg in c:
+            if isinstance(seg, str):
+                parts.append(seg)
+            elif isinstance(seg, dict):
+                parts.append(seg.get("text") or seg.get("content") or "")
+        return "".join(parts)
+    return str(c) if c else ""
+
+
 def _sampled_tokens(resp) -> list[int]:
     """SampleResponse shape is not documented via model_fields; find the token-id list
     defensively and fail loudly (with the real attrs) if the shape differs."""
@@ -73,9 +89,9 @@ def main() -> None:
         prompt = r.build_generation_prompt(msgs[:-1], effort=a.effort)
         resp = sc.sample(prompt, num_samples=1, sampling_params=sp).result()
         msg, _ = r.parse_response(_sampled_tokens(resp))
-        # parse_response returns a dict {"role","content"}; content is the model's text.
-        completion = (msg.get("content") if isinstance(msg, dict)
-                      else getattr(msg, "content", "")) or ""
+        # parse_response returns a dict {"role","content"}; content may be str or list.
+        raw = msg.get("content") if isinstance(msg, dict) else getattr(msg, "content", "")
+        completion = _to_text(raw)
         n_flows = ex["messages"][1]["content"].count("FLOW ")
         preds.append({"completion": completion, "gold": gold, "n_flows": n_flows})
 
