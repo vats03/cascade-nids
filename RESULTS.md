@@ -95,21 +95,26 @@ cascade clears ~65% of benign at Stage 1 and escalates ~35% (most attacks) to th
 - **Eval:** 100 held-out windows from **Wednesday** (72 malicious / 28 benign), a day whose
   attacks were NOT in SFT training. Balanced subset, not the ~3% natural base rate.
 
-| Metric | Fine-tuned (epoch 2) | Base (zero-shot) |
-|---|---|---|
-| JSON validity | 1.00 | [running] |
-| Verdict F1 | 0.99 | [running] |
-| Verdict precision / recall | 0.99 / 0.99 | [running] |
-| Evidence F1 (flow localization) | 0.93 | [running] |
-| MITRE accuracy | 0.085 | [running] |
-| Hallucination rate | 0.00 | [running] |
+| Metric | Base (zero-shot) | Base (4-shot) | Fine-tuned (SFT e2) |
+|---|---|---|---|
+| JSON validity | 0.00 | 0.19 | 1.00 |
+| Verdict F1 | 0.00 | 0.10 | 0.99 |
+| Verdict precision / recall | - / 0.00 | 0.40 / 0.06 | 0.99 / 0.99 |
+| Evidence F1 (flow localization) | - | 0.67 | 0.94 |
+| MITRE accuracy | - | 0.25* | 0.10 |
+| Hallucination rate | - | 0.00 | 0.00 |
+
+*4-shot MITRE is 1 of 4 valid predictions (noise); it also exceeds the fine-tune only
+because the base's general knowledge covers Wednesday's unseen technique (T1499).
 
 **Finding.** On a held-out day where the Tier-1 tree failed to generalize (cross-day
 PR-AUC 0.10), the fine-tuned LLM reaches verdict F1 0.99 and localizes the malicious flows
-at 0.93 F1 with zero hallucinated flows. This is the project's core positive result: the
-LLM generalizes the detect-and-localize task across attack types far better than the
-gradient-boosted tree. MITRE technique attribution stays low (0.085) because Wednesday's
-dominant technique (T1499) never appears in SFT training, the same unseen-type gap, so
-attribution needs the technique represented in training. Caveats: balanced eval subset
-(not base-rate), epoch 2 of 3, 100 windows. The base-model comparison (same set) quantifies
-how much of this the fine-tune is responsible for.
+at 0.94 F1 with zero hallucinations. The fair baselines show this is almost entirely due to
+fine-tuning: zero-shot the base never emits the schema (0% valid; it reasons the whole
+budget without answering), and even 4-shot prompting reaches only 19% valid / verdict F1
+0.10. So SFT is the difference between unusable and reliable structured triage, and the LLM
+generalizes detect-and-localize across attack types far better than the gradient-boosted
+tree. MITRE technique attribution stays low (0.10) because Wednesday's dominant technique
+(T1499) never appears in SFT training, the same unseen-type gap, fixable by broadening
+training coverage (more datasets). Caveats: balanced eval subset (not base-rate), SFT epoch
+2 of 3, 100 windows.
