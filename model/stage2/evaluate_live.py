@@ -61,6 +61,8 @@ def main() -> None:
     ap.add_argument("--effort", type=float, default=0.9,
                     help="thinking effort for build_generation_prompt; lower = less "
                          "chain-of-thought (fairer base-model baseline)")
+    ap.add_argument("--few-shot", type=int, default=0, help="prepend N balanced example pairs")
+    ap.add_argument("--shots-file", default=None, help="jsonl of SFT examples to draw shots from")
     ap.add_argument("--limit", type=int, default=300)
     a = ap.parse_args()
 
@@ -81,12 +83,28 @@ def main() -> None:
     sp = SamplingParams(max_tokens=a.max_tokens, temperature=a.temperature,
                         stop=r.get_stop_sequences())
 
+    # Few-shot shots (fair baseline for the base model): balanced (input -> gold JSON) pairs.
+    shots = []
+    if a.few_shot > 0 and a.shots_file:
+        srows = [json.loads(l) for l in Path(a.shots_file).read_text().splitlines() if l.strip()]
+        mal = [s for s in srows if s.get("label") == "MALICIOUS"]
+        ben = [s for s in srows if s.get("label") == "BENIGN"]
+        inter = []
+        for i in range(a.few_shot):
+            inter.append((mal if i % 2 == 0 else ben)[i // 2])
+        shots = inter
+        tag += f" +{len(shots)}-shot"
+
     exs = [json.loads(l) for l in Path(a.data).read_text().splitlines() if l.strip()][: a.limit]
     preds = []
     for ex in exs:
-        msgs = [Message(role=m["role"], content=m["content"]) for m in ex["messages"]]
         gold = json.loads(ex["messages"][-1]["content"])
-        prompt = r.build_generation_prompt(msgs[:-1], effort=a.effort)
+        conv = [Message(role="system", content=ex["messages"][0]["content"])]
+        for s in shots:
+            conv.append(Message(role="user", content=s["messages"][1]["content"]))
+            conv.append(Message(role="assistant", content=s["messages"][2]["content"]))
+        conv.append(Message(role="user", content=ex["messages"][1]["content"]))
+        prompt = r.build_generation_prompt(conv, effort=a.effort)
         resp = sc.sample(prompt, num_samples=1, sampling_params=sp).result()
         msg, _ = r.parse_response(_sampled_tokens(resp))
         # parse_response returns a dict {"role","content"}; content may be str or list.
