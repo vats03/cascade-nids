@@ -118,3 +118,41 @@ tree. MITRE technique attribution stays low (0.10) because Wednesday's dominant 
 (T1499) never appears in SFT training, the same unseen-type gap, fixable by broadening
 training coverage (more datasets). Caveats: balanced eval subset (not base-rate), SFT epoch
 2 of 3, 100 windows.
+
+## P5: GRPO / RLVR on top of SFT (honest null-ish result)
+
+- **Setup:** resumed the LoRA policy from the completed SFT-e3 checkpoint and ran GRPO
+  (RLVR) for 30 iterations x 8 windows/iter x G=8 rollouts, lr 2e-5, temperature 0.7, with
+  the deterministic verifiable reward in `model/stage2/verifiers.py` (verdict, evidence-flow
+  F1, MITRE, penalties for parse failure / hallucinated citation / false positive).
+  Group-relative advantages, `importance_sampling` loss. Trained on the same Fri/Mon/Thu/Tue
+  escalated windows; evaluated on the same 100 Wednesday windows, identical decode config.
+- **Both rows below are freshly evaluated here** (SFT-e3 and GRPO, same script/config), so
+  the comparison isolates GRPO's effect rather than reusing the P4 epoch-2 numbers.
+
+| Metric | SFT-e3 (GRPO init) | GRPO-final | Δ |
+|---|---|---|---|
+| JSON validity | 1.00 | 1.00 | 0 |
+| Verdict F1 | 0.986 | 0.979 | −0.007 |
+| Verdict precision / recall | 0.986 / 0.986 | 0.986 / 0.972 | 0 / −0.014 |
+| Evidence F1 (flow localization) | 0.888 | 0.901 | +0.013 |
+| MITRE accuracy | 0.127 | 0.114 | −0.013 |
+| Hallucination rate | 0.00 | 0.00 | 0 |
+| Confusion (tp/fp/fn/tn) | 71 / 1 / 1 / 27 | 70 / 1 / 2 / 27 | +1 FN |
+
+**Finding.** GRPO did not beat the SFT baseline here: it nudged evidence-flow F1 up by
+0.013 (the component the reward most directly targets) and gave back a sliver of verdict
+recall (one malicious window flipped to a false negative). Every delta is 1-2 windows out
+of 72 malicious, i.e. within sample noise. The run telegraphed this: SFT was already at
+verdict F1 ~0.99 with zero hallucinations, so there was almost no reward headroom, and 13
+of 30 iterations produced no gradient at all ("all rewards uniform" after constant-reward
+groups were dropped). This is the honest, expected outcome of applying RLVR on top of an
+SFT policy that has already saturated the reward, not a tuning failure to paper over.
+
+The value delivered is the working RLVR pipeline (resume-from-SFT, verifiable Python
+reward, group-relative advantages, `importance_sampling`, durable resumable checkpoints
+under free-tier limits), plus the finding that it buys nothing measurable on this task. The
+real remaining weakness is MITRE attribution on unseen techniques (~0.11-0.13), which GRPO
+cannot fix because it adds no new attack-family knowledge; that needs broader training data
+(option 3: more datasets), not more optimization. Caveats: balanced eval subset (not base
+rate), 100 windows, single seed.
