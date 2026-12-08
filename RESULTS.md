@@ -156,3 +156,23 @@ real remaining weakness is MITRE attribution on unseen techniques (~0.11-0.13), 
 cannot fix because it adds no new attack-family knowledge; that needs broader training data
 (option 3: more datasets), not more optimization. Caveats: balanced eval subset (not base
 rate), 100 windows, single seed.
+
+## P6: Tier-0 Suricata (implemented; honest on synthetic data)
+
+`pipeline/suricata_runner.py` is the first cascade tier: it runs Suricata 8 with the ET Open
+ruleset offline on a PCAP, parses `eve.json`, drops decoder/stream noise (invalid-checksum
+and other `SURICATA ...` events), pulls MITRE technique ids from each rule's metadata, and
+aggregates alerts onto the same per-internal-host 60 s windows the rest of the pipeline uses
+(`host`, `start_ts`), then enriches window records with a `suricata` summary. Tested on a
+crafted `eve.json` (noise-dropping, MITRE extraction from both metadata shapes, windowing,
+join) plus an end-to-end CLI run; full suite 24 passed.
+
+**Finding.** On the synthetic lab PCAPs, Suricata fires only decoder events (1830 TCPv4 /
+54 UDPv4 invalid-checksum, from synthesised packet checksums) and **zero** ET threat rules,
+so after noise-dropping Tier-0 yields `alerts: 0` there. This is expected and honest:
+signature IDS detects *known* threats in *real* traffic, and the lab generates novel
+synthetic C2. Tier-0's value is therefore realised only on real malware captures, where it
+contributes (1) a high-precision known-threat pre-filter/escalation signal and (2) a
+deterministic MITRE cross-reference for known signatures, complementing the LLM, which must
+generalise to the unknown techniques. Demonstrating that signal is the open part of option 3
+(real-malware datasets), kept separate because those captures can bundle live samples.

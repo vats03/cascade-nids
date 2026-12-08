@@ -50,3 +50,21 @@ cd .. && uv run python -m pipeline.build_windows \
 If the `capture` container exits immediately, the bridge name differs from
 `agentic_br0`: run `ip link` in the VM, find the `br-*` interface Docker created for
 `lab_net`, and set `IFACE` in `lab/docker-compose.yml`.
+
+## 6. Tier-0 Suricata (offline, on any PCAP)
+
+Signature IDS runs offline on a saved PCAP; no live interface needed. On macOS:
+
+```bash
+brew install suricata
+suricata-update            # fetch the ET Open ruleset (carries MITRE metadata)
+uv run python -m pipeline.suricata_runner \
+    --pcap data/pcaps/run_01.pcap --internal-net 172.30.0.0/24 \
+    --windows data/windows.jsonl --enrich-out data/windows_suri.jsonl
+```
+
+This parses `eve.json`, drops decoder noise, extracts MITRE technique ids from rule
+metadata, and attaches a `suricata` summary to each 60 s window by `(host, start_ts)`.
+On synthetic lab traffic it reports `alerts: 0` (no ET rule matches novel synthetic C2);
+it produces signal on real malware captures. In the Linux VM, `suricata` and
+`suricata-update` come from the apt install in step 2.
