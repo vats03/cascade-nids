@@ -64,6 +64,9 @@ def main() -> None:
     ap.add_argument("--few-shot", type=int, default=0, help="prepend N balanced example pairs")
     ap.add_argument("--shots-file", default=None, help="jsonl of SFT examples to draw shots from")
     ap.add_argument("--limit", type=int, default=300)
+    ap.add_argument("--dump-preds", default=None,
+                    help="also write the per-window preds (completion+gold) here, for "
+                         "breakdowns such as per-MITRE-technique accuracy")
     a = ap.parse_args()
 
     import tinker
@@ -118,6 +121,9 @@ def main() -> None:
     m["temperature"] = a.temperature
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(m, indent=2))
+    if a.dump_preds:
+        Path(a.dump_preds).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.dump_preds).write_text(json.dumps(preds))
     print(json.dumps(m, indent=2))
 
 

@@ -176,3 +176,30 @@ contributes (1) a high-precision known-threat pre-filter/escalation signal and (
 deterministic MITRE cross-reference for known signatures, complementing the LLM, which must
 generalise to the unknown techniques. Demonstrating that signal is the open part of option 3
 (real-malware datasets), kept separate because those captures can bundle live samples.
+
+## P7: Why MITRE attribution is low, a controlled seen-vs-unseen test
+
+The one weak Stage-2 metric is MITRE-technique accuracy (~0.11-0.13 cross-day). Rather than
+assert it is a coverage problem, we tested it. The Wednesday held-out set contains a natural
+controlled split: T1498 (DoS Hulk) is the SAME technique id the model saw as "DDoS" on
+Friday, while T1499 (slowloris / slowhttptest) never appears in the Fri/Mon/Thu/Tue training
+days. Breaking the existing SFT-e3 predictions down by gold technique
+(`model/stage2/mitre_breakdown.py` on `evaluate_live --dump-preds`):
+
+| Gold technique | In training? | MITRE accuracy | Verdict recall | n |
+|---|---|---|---|---|
+| T1498 (DoS Hulk) | seen (as Friday DDoS) | 1.000 | 1.000 | 9 |
+| T1499 (slowloris) | unseen | 0.000 | 0.984 | 63 |
+
+**Finding.** The model attributes the technique it was trained on perfectly (T1498, 9/9) and
+the one it never saw not at all (T1499, 0/63), yet it still *detects* the unseen attack as
+malicious at 0.984 recall. So detection generalises across unseen attack types; attribution
+does not. The aggregate ~0.125 MITRE figure is just this mix (≈9 correct of 72). This is a
+coverage effect, not an architecture limit: a technique id the model has never seen is a
+label it cannot produce, exactly as a classifier cannot predict an unseen class. It is the
+same unseen-type gap the Tier-1 tree shows (P2c), now isolated at the technique level. The
+fix is training breadth (more attack families / datasets); nothing in the model or reward
+changes it. Caveat: the seen cell is small (n=9, one technique), because the CIC-2017 days
+share few technique ids; broadening datasets would both widen coverage and make this
+contrast larger. This controlled result is why option 3's real-malware data step is the
+right lever and GRPO (P5) is not.
