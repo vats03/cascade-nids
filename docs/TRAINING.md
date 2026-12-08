@@ -87,20 +87,49 @@ that call so we wire the real one in at run time rather than guessing it now.
   evidence_flows from the labels; reasoning from a deterministic template over the
   window's features). The templated reasoning is stated honestly in the README.
 
-## 5. GRPO reward (model/stage2/verifiers.py)
+## 5. GRPO reward and loop (model/stage2/verifiers.py, train_grpo.py)
 
-Balanced payoffs so recall is not suppressed: +1 correct verdict, extra -1 for a false
-positive (not -2), evidence scored by F1 against the labelled malicious flows (an empty
-list earns nothing on a malicious window), -1.5 for citing a flow that is not in the
-input, +0.5 for a correct MITRE id, parse failure worst of all. G = 8-16 samples per
-window, drop groups where every sample scores the same (no gradient).
+Reward (verifiers.reward): balanced payoffs so recall is not suppressed. +1 correct
+verdict, extra -1 for a false positive (not -2), evidence scored by F1 against the
+labelled malicious flows (an empty list earns nothing on a malicious window), -1.5 for
+citing a flow that is not in the input, +0.5 for a correct MITRE id, parse failure worst
+of all (-3). G = 8 rollouts per window; `compute_advantages` normalises reward *within*
+each group (group-relative), and groups where every rollout scores the same carry zero
+advantage and are dropped (`remove_constant_reward_groups`), so the signal comes from
+windows the policy is still inconsistent on. We oversample malicious windows into each
+batch (`--malicious-frac`) because they carry most of that variance.
 
-## 6. How we'll run it (once data + account exist)
+train_grpo.py is grounded in the tinker-cookbook RL API (verified by introspection):
+`ProblemEnv`/`ProblemGroupBuilder` build one single-turn env per window and a group of G;
+`do_group_rollout_and_filter_constant_reward` samples each group;
+`compute_advantages` -> `assemble_training_data` -> `train_step(loss_fn="importance_sampling")`
+is one GRPO step. The policy resumes from the SFT state
+(`create_training_client_from_state`); per-iteration sampling uses a transient snapshot
+(no durable checkpoint slot), and a single resumable `save_state(overwrite=True)` plus an
+end-of-run sampler checkpoint keep us inside the free-tier slot budget. Runs are
+time-capped (`--max-minutes`) and auto-resume across background windows via grpo_done.json.
+
+What GRPO does here, and what it does not (stated honestly): it optimises the verifiable
+reward directly (sharper verdicts, better evidence-flow localisation, fewer hallucinated
+citations, fewer false positives), a different objective from SFT's token-level imitation.
+It does *not* add knowledge of attack families the training days never contained; the
+cross-day MITRE-attribution gap is a data-coverage problem (add datasets), not one GRPO
+can close. Because SFT already reaches verdict F1 ~0.99 in-distribution, the honest
+expectation is a modest in-distribution gain; GRPO vs SFT is compared on the held-out day.
+
+## 6. How we run it
 
 ```bash
 uv run python -m model.stage2.build_sft_data --windows "data/windows/*.jsonl" --out data/sft
 uv run python -m model.stage2.train_sft --data data/sft/train.jsonl --out checkpoints/sft
-uv run python -m model.stage2.train_grpo --from checkpoints/sft --out checkpoints/grpo
+# GRPO resumes from the SFT state recorded in sft_done.json; trains on the escalated
+# windows' train-day split, holds out Wednesday for eval (same split as SFT):
+uv run python -m model.stage2.train_grpo \
+  --windows data/windows_cic_escalated.jsonl \
+  --sft-done checkpoints/sft_cic/sft_done.json \
+  --name grpo-cic-v1 --out checkpoints/grpo \
+  --iters 30 --groups 8 --group-size 8
+# offline check first (no account, no training): --dry-run builds pool + env + prompt.
 ```
 
 Stage 3.5 first: before any of this, run the base model with a few examples in the prompt
