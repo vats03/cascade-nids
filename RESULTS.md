@@ -266,3 +266,47 @@ demonstrate cross-dataset *adaptation on shared techniques* and benign-FP reduct
 novel-technique coverage; the latter needs a source with more temporally-spread instances of
 those families. Caveat: input-distribution shift (UNSW carries no DNS-query or TLS-SNI detail
 and uses its own connection-state codes, so those window features are empty/misaligned).
+
+## P10: Closing the gap, a CIC+UNSW combined model (the coverage payoff)
+
+A combined SFT set (400+400 CIC and 400+400 UNSW chat examples, UNSW's eval windows
+excluded for a leakage-free test; `model/stage2/build_combined_sft.py`) was trained for 1
+epoch and evaluated on both held-out sets, against the CIC-only SFT-e3.
+
+On UNSW (the 135-window cross-dataset set from P9):
+
+| Metric | SFT-e3 (CIC only) | CIC+UNSW |
+|---|---|---|
+| MITRE accuracy | 0.21 | **0.41** |
+| Evidence F1 | 0.774 | **0.923** |
+| Verdict precision | 0.808 | **0.989** |
+| Benign tn / fp | 0 / 25 | **24 / 1** |
+| Verdict recall | 0.955 | 0.855 |
+
+On CIC's held-out Wednesday (the P4/P7 set), per-technique MITRE:
+
+| Technique | SFT-e3 | CIC+UNSW |
+|---|---|---|
+| T1499 slowloris (unseen for SFT-e3) | 0.000 | **0.794** |
+| T1498 DoS Hulk (seen for SFT-e3) | 1.000 | 0.333 |
+| CIC-Wednesday MITRE (overall) | 0.127 | **~0.74** |
+| Evidence F1 | 0.888 | 0.973 |
+| Verdict F1 | 0.986 | 0.965 |
+
+**Finding.** Adding UNSW training closed the exact gap P7 diagnosed: CIC-Wednesday's
+previously-unseen T1499 went from 0.00 to 0.79 attribution because UNSW supplies T1499
+(Fuzzers/DoS), lifting overall CIC MITRE from 0.13 to ~0.74, with no catastrophic
+interference (verdict F1 0.986 -> 0.965, evidence F1 actually up to 0.973) and even though
+the combined model saw less CIC data than SFT-e3. On UNSW it halved-to-doubled the right
+metrics: MITRE 0.21 -> 0.41, evidence 0.77 -> 0.92, and benign false positives 25 -> 1. This
+is the coverage lever working in both directions, and the direct demonstration that the P7
+gap is closed by data, not model changes.
+
+**Honest caveats.** (1) A real cross-dataset label-harmonisation cost appeared: UNSW maps
+all DoS to T1499, so the combined model now confuses CIC's two DoS-family techniques (T1498
+dropped 1.00 -> 0.33). Aligning the two datasets' DoS labels would recover it; this is a
+mapping-consistency issue, not a capacity one. (2) UNSW's three genuinely novel techniques
+(T1133/T1203/T1210) are still not demonstrated (too sparse to test, P9); the gains here are
+on T1499, shared but previously unseen in the CIC training split. (3) One epoch of a small
+combined set, 100/135-window evals, single seed; a fuller combined train would likely refine
+both the gains and the DoS confusion.
