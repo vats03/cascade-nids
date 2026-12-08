@@ -233,3 +233,36 @@ captures something cross-entropy cannot, not on an already-saturated policy. GRP
 cannot lift MITRE on unseen techniques (coverage, P7); the gains here are in detection and
 localisation, which the reward targets directly. Caveats: 100-window balanced eval, single
 seed, one weak-policy configuration.
+
+## P9: Cross-dataset generalisation to UNSW-NB15 (baseline)
+
+Option 3B, closing the MITRE gap with external data. `UNSW-NB15_1.csv` (700k flows) was
+loaded by `pipeline/unsw.py` into the pipeline flow schema, windowed per monitored host
+(149.171.126.0/24, reusing windowing.py), and labelled from `attack_cat` via the
+`pipeline/unsw_taxonomy.py` mapping. A balanced 135-window subset (shared techniques,
+Generic, benign, plus the sparse novel ones) was held out and the **CIC-trained SFT-e3 was
+evaluated on it with no UNSW in its training** (a true cross-dataset test):
+
+| Metric | CIC held-out (P4) | UNSW cross-dataset (SFT-e3) |
+|---|---|---|
+| JSON validity | 1.00 | 1.00 |
+| Verdict recall | 0.986 | 0.955 |
+| Verdict precision | 0.986 | 0.808 |
+| Evidence F1 | 0.888 | 0.774 |
+| MITRE accuracy | 0.13 | 0.21 |
+| Benign handled (tn/fp) | 27 / 1 | **0 / 25** |
+
+**Finding.** Detection transfers across datasets: on a completely different capture the
+model still flags attacks (recall 0.955) and emits valid schema (1.00). But it over-triggers
+on UNSW benign traffic (every benign window called malicious, tn=0, precision 0.808) because
+UNSW's benign distribution is unlike CIC's, and MITRE attribution is low (0.21), part shared
+techniques it knows, part UNSW-specific patterns it does not. This quantifies cross-dataset
+robustness, a known hard problem for ML-NIDS, and motivates mixing the datasets in training.
+
+**Honest limitation of this data.** The three techniques UNSW adds beyond CIC-2017
+(T1133/T1203/T1210) are too sparse after 60 s windowing (3 / 6 / 1 windows: their attack
+flows concentrate into few victim-windows) to both train and test. So UNSW-NB15_1 can
+demonstrate cross-dataset *adaptation on shared techniques* and benign-FP reduction, not
+novel-technique coverage; the latter needs a source with more temporally-spread instances of
+those families. Caveat: input-distribution shift (UNSW carries no DNS-query or TLS-SNI detail
+and uses its own connection-state codes, so those window features are empty/misaligned).
