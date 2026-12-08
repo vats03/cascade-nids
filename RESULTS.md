@@ -203,3 +203,33 @@ changes it. Caveat: the seen cell is small (n=9, one technique), because the CIC
 share few technique ids; broadening datasets would both widen coverage and make this
 contrast larger. This controlled result is why option 3's real-malware data step is the
 right lever and GRPO (P5) is not.
+
+## P8: When GRPO/RLVR helps, an undertrained-vs-saturated contrast
+
+P5 found GRPO gave no net gain on the full SFT policy. The honest question that raises is
+whether GRPO was broken or simply had nothing to do. To answer it we deliberately trained a
+weak policy (SFT, 1 epoch, 400 examples) with reward headroom and ran the same GRPO on it.
+
+| Metric | Saturated SFT (P5 start) | Weak SFT (P8 start) | GRPO on weak (end) |
+|---|---|---|---|
+| Verdict F1 | 0.986 | 0.879 | **0.904** |
+| Verdict precision | 0.986 | 0.899 | **0.968** |
+| Verdict recall | 0.986 | 0.861 | 0.847 |
+| Evidence F1 | 0.888 | 0.771 | **0.869** |
+| False positives | 1 | 7 | **2** |
+| JSON valid | 1.00 | 0.99 | 1.00 |
+| GRPO iters with a gradient | 17 / 30 | — | **40 / 40** |
+
+**Finding.** Given headroom, GRPO does real, reward-aligned work: evidence-flow F1 +0.098,
+verdict precision +0.069 with false positives cut from 7 to 2 (the reward's false-positive
+penalty), verdict F1 +0.025, and every one of 40 iterations produced a gradient, versus 13
+of 30 wasted as constant-reward on the saturated policy. It traded one verdict-recall point
+for the precision gain, a sensible rebalance the reward encodes. It recovered most of the
+evidence gap toward the full SFT (0.771 -> 0.869, full 0.888) without exceeding it. So the
+P5 null was not a broken pipeline: RLVR simply has nothing to optimise once SFT has
+saturated the reward (verdict F1 ~0.99, zero hallucinations). The practical lesson, which
+is the portfolio point: apply RLVR where imitation left headroom or where the reward
+captures something cross-entropy cannot, not on an already-saturated policy. GRPO still
+cannot lift MITRE on unseen techniques (coverage, P7); the gains here are in detection and
+localisation, which the reward targets directly. Caveats: 100-window balanced eval, single
+seed, one weak-policy configuration.
