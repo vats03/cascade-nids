@@ -310,3 +310,31 @@ mapping-consistency issue, not a capacity one. (2) UNSW's three genuinely novel 
 on T1499, shared but previously unseen in the CIC training split. (3) One epoch of a small
 combined set, 100/135-window evals, single seed; a fuller combined train would likely refine
 both the gains and the DoS confusion.
+
+## P11: A "fuller" retrain regressed, majority-class collapse (negative result)
+
+To refine P10 (recover T1498, sharpen gains) we tried a fuller combined run: 2 epochs on
+2000 examples (vs 1 epoch on 1600), plus a DoS label-harmonisation (UNSW DoS -> T1498
+Network DoS, Fuzzers -> T1499 Endpoint DoS, so UNSW would reinforce both CIC DoS techniques).
+It made attribution **worse**, not better:
+
+| MITRE accuracy | SFT-e3 | combined v1 (P10) | combined v2 (fuller) |
+|---|---|---|---|
+| CIC held-out Wednesday | 0.13 | 0.74 | **0.00** |
+| UNSW held-out | 0.21 | 0.41 | **0.25** |
+
+**Cause: majority-class collapse.** UNSW's malicious windows are ~65% Exploits (T1190), and
+the second epoch pushed the model to predict T1190 for almost everything: on CIC it labelled
+63 of 72 DoS windows T1190; on UNSW it got only the true-T1190 windows right (25/25) and
+mapped T1498/T1499/T1595/T1133/T1203/T1210 all to T1190. The DoS remap also removed the
+(partly coincidental) UNSW-DoS -> CIC-slowloris T1499 transfer that made v1 work. Detection
+was unaffected and even improved (CIC verdict F1 0.993, UNSW 0.958, benign false positives 0
+on both), so the collapse is specific to attribution.
+
+**Conclusion.** For this heterogeneous CIC+UNSW mix, more epochs hurt: cross-entropy on an
+imbalanced merged set drives the policy to the dominant class. The 1-epoch **v1 (P10)
+remains the best combined model**, and the DoS remap was reverted. The real refinement is
+class-balanced combined training (cap each technique so Exploits cannot dominate, optionally
+with a per-flow volumetric/slow split for UNSW's coarse DoS), not more training. This is an
+honest negative result: "fuller" is not automatically better, and a strong verdict score can
+hide an attribution that has collapsed to one label.
