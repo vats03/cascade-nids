@@ -1,34 +1,33 @@
-# Setup (macOS, Apple Silicon, all free)
+# Setup
 
-## 1. Linux VM (the "sensor")
+## 1. Prerequisites
 
-Colima (Apache-2.0) gives a free Linux VM with Docker. Lima or OrbStack (free for
-personal use) also work.
+Install Python dependency manager [`uv`](https://docs.astral.sh/uv/), [`llama.cpp`](https://github.com/ggml-org/llama.cpp), and Docker.
 
+**Linux (Debian/Ubuntu):**
 ```bash
-brew install colima docker
-colima start --arch aarch64 --cpu 4 --memory 8 --vm-type vz
+echo 'deb [http://download.opensuse.org/repositories/security:/zeek/Debian_12/](http://download.opensuse.org/repositories/security:/zeek/Debian_12/) /' | sudo tee /etc/apt/sources.list.d/zeek.list
+sudo apt-get update && sudo apt-get install -y docker.io zeek suricata tcpreplay
 ```
 
-Inside the VM you will run Suricata, Zeek and tcpreplay. Capture happens on the Docker
-bridge interface the lab creates, so no physical NIC is involved.
-
-## 2. Host tools
-
+**macOS (via Linux VM for packet capture):**
 ```bash
-brew install uv llama.cpp
-uv sync
+brew install colima docker uv llama.cpp
+colima start --cpu 4 --memory 8
 ```
-
-## 3. Sensor tools (inside the VM, or via a Debian container)
-
+Inside the Colima VM (or a Debian container), install the sensor tools:
 ```bash
-# Zeek
-echo 'deb http://download.opensuse.org/repositories/security:/zeek/Debian_12/ /' | sudo tee /etc/apt/sources.list.d/zeek.list
+echo 'deb [http://download.opensuse.org/repositories/security:/zeek/Debian_12/](http://download.opensuse.org/repositories/security:/zeek/Debian_12/) /' | sudo tee /etc/apt/sources.list.d/zeek.list
 sudo apt-get update && sudo apt-get install -y zeek suricata tcpreplay
 ```
 
-## 4. Tinker (training only, needs internet)
+## 2. Python Environment
+
+```bash
+uv sync
+```
+
+If running remote Stage-2 fine-tuning on Tinker, install the LLM extras and authenticate:
 
 ```bash
 uv sync --extra llm
@@ -36,35 +35,31 @@ uv run tinker auth login
 uv run hf auth login
 ```
 
-## 5. First run (P1)
+## 3. Lab Capture & Window Generation
 
 ```bash
 cd lab && RUN_ID=run_01 DURATION_S=600 docker compose up --build -d
-docker compose logs -f implant        # watch the state machine
-# -> data/pcaps/run_01.pcap, data/runlogs/run_01.jsonl
+docker compose logs -f implant
+# Outputs: data/pcaps/run_01.pcap, data/runlogs/run_01.jsonl
+
 cd .. && uv run python -m pipeline.build_windows \
     --pcap data/pcaps/run_01.pcap --runlog data/runlogs/run_01.jsonl \
     --internal-net 172.30.0.0/24 --out data/windows.jsonl
 ```
 
-If the `capture` container exits immediately, the bridge name differs from
-`agentic_br0`: run `ip link` in the VM, find the `br-*` interface Docker created for
-`lab_net`, and set `IFACE` in `lab/docker-compose.yml`.
+If the `capture` container exits immediately, the bridge name differs from `agentic_br0`. Run `ip link` on the Docker host to find the `br-*` interface created for `lab_net`, then set `IFACE` in `lab/docker-compose.yml`.
 
-## 6. Tier-0 Suricata (offline, on any PCAP)
+## 4. Tier-0 Suricata (Offline PCAP Enrichment)
 
-Signature IDS runs offline on a saved PCAP; no live interface needed. On macOS:
+Fetch the ET Open ruleset and enrich generated windows from a saved PCAP:
 
 ```bash
-brew install suricata
-suricata-update            # fetch the ET Open ruleset (carries MITRE metadata)
+suricata-update
 uv run python -m pipeline.suricata_runner \
     --pcap data/pcaps/run_01.pcap --internal-net 172.30.0.0/24 \
     --windows data/windows.jsonl --enrich-out data/windows_suri.jsonl
 ```
 
-This parses `eve.json`, drops decoder noise, extracts MITRE technique ids from rule
-metadata, and attaches a `suricata` summary to each 60 s window by `(host, start_ts)`.
-On synthetic lab traffic it reports `alerts: 0` (no ET rule matches novel synthetic C2);
-it produces signal on real malware captures. In the Linux VM, `suricata` and
-`suricata-update` come from the apt install in step 2.
+On macOS hosts running enrichment outside the VM, install Suricata locally first (`brew install suricata`).
+
+This parses `eve.json`, filters decoder noise, extracts MITRE technique IDs from rule metadata, and attaches a `suricata` summary to each 60 s window by `(host, start_ts)`. Synthetic lab captures typically report `alerts: 0` since ET Open rules target known commodity signatures.
