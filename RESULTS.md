@@ -399,3 +399,26 @@ leakage check passing. Low-and-slow is the most effective tactic (and the hardes
 class generally), the honest weak point. Caveats: this perturbs derived features (the window
 records carry no raw flows), and measures the gate's escalation recall, the security-relevant
 first line, not the Stage-2 verdict on an evaded-but-escalated window.
+
+## P15: Is the LLM needed? LightGBM-on-escalated ablation
+
+Trained a LightGBM on the SAME 19 escalated-window features the LLM reads (verdict head +
+MITRE multiclass head), under two regimes, and compared on the identical 100 held-out
+Wednesday windows the LLM was scored on (`scripts/ablation_llm_vs_tree.py`).
+
+| Stage-2 model | Verdict F1 | MITRE accuracy | Evidence F1 |
+|---|---|---|---|
+| LightGBM, CIC-only | 0.22 | 0.04 | n/a (cannot localise) |
+| LightGBM, balanced CIC+UNSW | 0.36 | 0.14 | n/a |
+| LLM, CIC-only (SFT-e3) | 0.99 | 0.13 | 0.94 |
+| LLM, balanced CIC+UNSW | 0.91 | 0.84 | 0.96 |
+
+**Finding.** A second tree is not a substitute for the LLM. On the escalated windows the tree
+collapses: verdict F1 0.22-0.36, with precision 1.00 but recall 0.12-0.22, because it only
+flags attacks resembling its training-day distribution and misses Wednesday's slow-DoS. The
+LLM reaches verdict F1 0.91-0.99 by reasoning over the flow sequence rather than a fixed
+feature vector, which is exactly the cross-day distribution shift that sinks the Tier-1 tree
+(P2c). Even given the same balanced data the tree's MITRE attribution is 0.14 versus the LLM's
+0.84, and a window-level tree cannot produce evidence-flow localisation at all. So Stage 2 is
+justified: the LLM is the component that generalises across unseen-day attacks and does the
+structured triage (verdict + technique + evidence) a tree structurally cannot.
