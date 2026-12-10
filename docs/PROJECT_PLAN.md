@@ -42,7 +42,7 @@ Local Host -> Tinker (SFT / GRPO) -> Export LoRA Adapter
 
 SFT and optional GRPO run on Tinker (`thinkingmachines/Inkling-2-Mini:peft:65536:free`, LoRA rank 32). Exported adapters are merged, quantized to GGUF, and loaded into a local `llama.cpp` server for offline inference. Remote checkpoints are deleted after export.
 
-* **SFT Targets:** `verdict`, `severity`, `mitre_technique`, and `evidence_flows` come from ground-truth labels; `reasoning` is templated from window features. Training windows are filtered using out-of-fold Tier-1 predictions so the fine-tuning distribution matches escalated traffic.
+* **SFT Targets:** `verdict`, `severity`, `mitre_technique`, and `evidence_flows` come from ground-truth labels; `reasoning` is templated from window features. Training windows are filtered through the saved Tier-1 model and gate (`model/stage1/escalate.py`) so the fine-tuning distribution matches escalated traffic.
 * **GRPO Reward:** Parse failures receive the heaviest penalty; `verdict` scores `+1` / `-1` with an additional `-1` penalty for false positives; `evidence_flows` is scored by F1 against labeled malicious flows; `mitre_technique` adds `+0.5` when correct (not applied to `BENIGN`). Samples `G >= 8` rollouts per window, drops zero-variance groups, and applies a KL penalty.
 
 ## 4. Execution Phases
