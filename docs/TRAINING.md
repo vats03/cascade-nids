@@ -1,144 +1,106 @@
-# Fine-tuning Inkling-2-Mini on Tinker (teaching guide)
+# Stage-2 Training: Fine-Tuning Inkling-2-Mini on Tinker
 
-This explains, end to end, how Stage 2 is trained: what the tools are, what you have to
-do yourself, what the code does, and why. Grounded in the real Tinker SDK v0.42.0
-(introspected, not from memory).
+This document covers the Stage-2 SFT and GRPO training pipeline built on Tinker SDK `v0.42.0`. Training runs remotely on Tinker's hosted API (`thinkingmachines/Inkling-2-Mini:peft:65536:free`), while the local host handles tokenization, batch dispatch, and final LoRA adapter storage.
 
-## 0. The one-sentence version
+## 1. Pipeline Overview
 
-Tinker runs the heavy GPU training in the cloud for free (for this model); your Mac only
-sends batches of tokenized examples and receives gradients and, at the end, a small LoRA
-adapter file you keep locally.
+* **Tinker API:** Hosted training backend that executes `forward_backward` and `optim_step` remotely, removing local GPU memory limits for a 26B-parameter model.
+* **LoRA (rank 32):** Adapts frozen base weights via low-rank matrices (`create_lora_training_client(..., rank=32)`), producing a compact adapter checkpoint for local export and merging.
+* **Supervised Fine-Tuning (SFT):** Trains on `(window -> JSON verdict)` pairs with cross-entropy loss masked to completion tokens only, establishing schema compliance and baseline classification.
+* **GRPO / RLVR:** Samples multiple rollouts per window after SFT, scores outputs with deterministic Python verifiers (`model/stage2/verifiers.py`), and updates the policy via group-relative advantages without a learned reward model.
 
-## 1. What each piece is, and why
+## 2. Prerequisites & Setup
 
-- **Tinker** (Thinking Machines Lab): a hosted training API. You never rent a GPU or manage
-  CUDA. You call `forward_backward` and `optim_step` from Python; their servers do the math.
-  We use it because the M1 Max cannot train a 26B model and the free tier for
-  `Inkling-2-Mini` costs $0 for training and sampling.
-- **LoRA (Low-Rank Adaptation)**: instead of updating all 26B weights, you train small
-  "adapter" matrices (rank 32 here) added alongside the frozen base. Why: the adapter is a
-  few MB (cheap to store and move), training is far lighter, and you can swap adapters.
-  On Tinker this is just `create_lora_training_client(..., rank=32)`. (QLoRA, 4-bit base
-  on your own GPU, is only relevant for the *local fallback*; on Tinker you don't manage
-  quantization.)
-- **SFT (Supervised Fine-Tuning)**: show the model (input window -> correct JSON verdict)
-  pairs and train it to reproduce the JSON. Why first: it teaches the output *format* and
-  the basic mapping. Loss is computed only on the completion tokens (the JSON), not the
-  prompt.
-- **GRPO / RLVR (Reinforcement Learning with Verifiable Rewards)**: after SFT, sample
-  several answers per window, score each with a deterministic Python function (our
-  `model/stage2/verifiers.py`), and push the policy toward higher-scoring answers. Why:
-  it optimizes what we actually care about (correct verdict, no false positives, evidence
-  flows that really exist, valid MITRE id) rather than just imitating templates, and the
-  reward is a program, so there is no subjective reward model to train.
+1. Create an account in the Thinking Machines Lab console.
+2. Confirm billing requirements on the account dashboard (a positive prepaid balance is required to access the free tier for `Inkling-2-Mini`).
+3. Authenticate locally via CLI or environment variable:
+   ```bash
+   uv run tinker auth login
+   # or
+   export TINKER_API_KEY="your-api-key"
+   ```
 
-## 2. What YOU must do (I cannot do these for you)
-
-1. Create a Tinker account at the Thinking Machines Lab console (sign-up + terms).
-2. Fund the prepaid balance. The docs say an account needs a **positive balance** to use
-   the free tier; confirm the current minimum and whether any deposit is required on the
-   billing page. Do not spend more than you intend; the free tier is for this model only.
-3. Get an API key and, on your Mac, either run `uv run tinker auth login` or set
-   `export TINKER_API_KEY=...`. Do NOT paste the key in chat; if I need it in the cloud
-   session I'll trigger a secure prompt.
-
-If the free tier turns out not to be available to you, stop: we fall back (Section 7).
-
-## 3. What the code does (grounded in the real SDK)
+## 3. SDK Integration
 
 ```python
 import tinker
+
 sc = tinker.ServiceClient()
 tc = sc.create_lora_training_client(
-    base_model="thinkingmachines/Inkling-2-Mini:peft:65536:free", rank=32).result()
+    base_model="thinkingmachines/Inkling-2-Mini:peft:65536:free",
+    rank=32,
+).result()
 
 # SFT loop (model/stage2/train_sft.py)
-for batch in batches:                       # batch: list[tinker.Datum]
+for batch in batches:  # batch: list[tinker.Datum]
     tc.forward_backward(batch, loss_fn="cross_entropy").result()
     tc.optim_step(adam_params=tinker.AdamParams(learning_rate=1e-4)).result()
 
-tc.save_state("sft-v1")                      # for resuming into GRPO
-sampling = tc.save_weights_and_get_sampling_client("sft-v1").result()   # export + sample
+tc.save_state("sft-v1")  # checkpoint for resuming into GRPO
+sampling = tc.save_weights_and_get_sampling_client("sft-v1").result()  # export + sample
 ```
 
-- `forward_backward(data, loss_fn, loss_fn_config)` sends a batch and accumulates
-  gradients; `optim_step(adam_params=...)` applies them. Both return futures; call
-  `.result()`.
-- `save_weights_and_get_sampling_client(...)` gives a `SamplingClient` whose `.sample(...)`
-  generates completions, used for GRPO rollouts.
-- `create_training_client_from_state(state)` resumes from the SFT checkpoint for GRPO.
-- After training, download the adapter and delete remote checkpoints (storage is free up
-  to 100 GB / 100 checkpoints per org, but keep the balance clean).
+* `forward_backward(data, loss_fn, loss_fn_config)` accumulates gradients and `optim_step(adam_params=...)` applies parameter updates; both return futures resolved with `.result()`.
+* `save_weights_and_get_sampling_client(...)` returns a `SamplingClient` whose `.sample(...)` method generates GRPO rollouts.
+* `create_training_client_from_state(state)` initializes GRPO from the saved SFT checkpoint.
+* Chat examples are converted into prompt-masked `tinker.Datum` objects via `render_for_sft` (`tinker-cookbook` / `tml-renderers`) inside `model/stage2/train_sft.py`.
+* Download the final adapter and delete remote checkpoints after export to stay within org storage limits (100 GB / 100 checkpoints).
 
-The one spot to confirm against the installed `tinker-cookbook`/`tml-renderers` when we
-run: how a chat example becomes a `tinker.Datum` (prompt masked, completion scored). The
-cookbook provides a renderer for exactly this (`render_for_sft`); `train_sft.py` marks
-that call so we wire the real one in at run time rather than guessing it now.
+## 4. Dataset Format
 
-## 4. The data (built before any training)
+`model/stage2/build_sft_data.py` converts escalated flow windows into chat JSONL records:
 
-`model/stage2/build_sft_data.py` turns our escalated windows into chat JSONL:
-- **System prompt**: "You are a network triage analyst. Output only JSON matching the
-  schema." (schema in `model/stage2/schema.py`.)
-- **User**: the sanitized serialized window (tokens, not raw IPs/domains, so no prompt
-  injection).
-- **Assistant (target)**: the correct JSON (verdict, severity, attack_tier, MITRE id,
-  evidence_flows from the labels; reasoning from a deterministic template over the
-  window's features). The templated reasoning is stated honestly in the README.
+* **System:** `"You are a network triage analyst. Output only JSON matching the schema."` (schema defined in `model/stage2/schema.py`).
+* **User:** Sanitized serialized window using opaque positional tokens instead of raw IPs or domains.
+* **Assistant (target):** Ground-truth JSON containing `verdict`, `severity`, `attack_tier`, `mitre_technique`, and `evidence_flows`, paired with a deterministic feature-based `reasoning` template.
 
-## 5. GRPO reward and loop (model/stage2/verifiers.py, train_grpo.py)
+## 5. GRPO Reward & Training Loop
 
-Reward (verifiers.reward): balanced payoffs so recall is not suppressed. +1 correct
-verdict, extra -1 for a false positive (not -2), evidence scored by F1 against the
-labelled malicious flows (an empty list earns nothing on a malicious window), -1.5 for
-citing a flow that is not in the input, +0.5 for a correct MITRE id, parse failure worst
-of all (-3). G = 8 rollouts per window; `compute_advantages` normalises reward *within*
-each group (group-relative), and groups where every rollout scores the same carry zero
-advantage and are dropped (`remove_constant_reward_groups`), so the signal comes from
-windows the policy is still inconsistent on. We oversample malicious windows into each
-batch (`--malicious-frac`) because they carry most of that variance.
+Implemented in `model/stage2/verifiers.py` and `model/stage2/train_grpo.py`.
 
-train_grpo.py is grounded in the tinker-cookbook RL API (verified by introspection):
-`ProblemEnv`/`ProblemGroupBuilder` build one single-turn env per window and a group of G;
-`do_group_rollout_and_filter_constant_reward` samples each group;
-`compute_advantages` -> `assemble_training_data` -> `train_step(loss_fn="importance_sampling")`
-is one GRPO step. The policy resumes from the SFT state
-(`create_training_client_from_state`); per-iteration sampling uses a transient snapshot
-(no durable checkpoint slot), and a single resumable `save_state(overwrite=True)` plus an
-end-of-run sampler checkpoint keep us inside the free-tier slot budget. Runs are
-time-capped (`--max-minutes`) and auto-resume across background windows via grpo_done.json.
+### Verifier Reward (`verifiers.reward`)
+* **Parse failure:** `-3.0`
+* **Verdict:** `+1.0` correct, with an additional `-1.0` penalty for false positives (capped at `-1.0` rather than `-2.0` to protect recall)
+* **Evidence flows:** F1 score against labeled malicious flows (empty list scores `0` on malicious windows); `-1.5` penalty for citing flow IDs absent from the input
+* **MITRE technique:** `+0.5` for exact match
 
-What GRPO does here, and what it does not (stated honestly): it optimises the verifiable
-reward directly (sharper verdicts, better evidence-flow localisation, fewer hallucinated
-citations, fewer false positives), a different objective from SFT's token-level imitation.
-It does *not* add knowledge of attack families the training days never contained; the
-cross-day MITRE-attribution gap is a data-coverage problem (add datasets), not one GRPO
-can close. Because SFT already reaches verdict F1 ~0.99 in-distribution, the honest
-expectation is a modest in-distribution gain; GRPO vs SFT is compared on the held-out day.
+### Rollout & Update Mechanics
+* Samples `G = 8` rollouts per window via `ProblemEnv`, `ProblemGroupBuilder`, and `do_group_rollout_and_filter_constant_reward`.
+* `compute_advantages` normalizes rewards within each group; zero-variance groups are dropped via `remove_constant_reward_groups`. Malicious windows are oversampled per batch (`--malicious-frac`) to maintain reward variance.
+* Updates execute via `assemble_training_data` followed by `train_step(loss_fn="importance_sampling")`.
+* Resumes from the SFT state via `create_training_client_from_state`. Per-iteration sampling uses transient snapshots to avoid consuming durable checkpoint slots, while `save_state(overwrite=True)` and `grpo_done.json` handle time-capped runs (`--max-minutes`) and automatic resumption.
 
-## 6. How we run it
+### Training Scope
+GRPO optimizes the verifiable objective directly (verdict accuracy, evidence-flow localization, citation validity, and false-positive reduction) rather than token-level imitation. It cannot synthesize attack families absent from the training split; cross-day MITRE attribution gaps require broader dataset coverage. Because SFT already reaches ~0.99 verdict F1 in-distribution, GRPO is benchmarked against SFT primarily on the held-out evaluation day.
+
+## 6. Running the Pipeline
+
+Evaluate a few-shot baseline on the base model over escalated windows before launching fine-tuning to establish a non-trained reference point.
 
 ```bash
-uv run python -m model.stage2.build_sft_data --windows "data/windows/*.jsonl" --out data/sft
-uv run python -m model.stage2.train_sft --data data/sft/train.jsonl --out checkpoints/sft
-# GRPO resumes from the SFT state recorded in sft_done.json; trains on the escalated
-# windows' train-day split, holds out Wednesday for eval (same split as SFT):
+# 1. Build SFT chat JSONL from escalated windows
+uv run python -m model.stage2.build_sft_data \
+  --windows "data/windows/*.jsonl" \
+  --out data/sft
+
+# 2. Run SFT
+uv run python -m model.stage2.train_sft \
+  --data data/sft/train.jsonl \
+  --out checkpoints/sft
+
+# 3. Run GRPO from the saved SFT state (trains on train-day split, holds out Wednesday)
 uv run python -m model.stage2.train_grpo \
   --windows data/windows_cic_escalated.jsonl \
   --sft-done checkpoints/sft_cic/sft_done.json \
-  --name grpo-cic-v1 --out checkpoints/grpo \
+  --name grpo-cic-v1 \
+  --out checkpoints/grpo \
   --iters 30 --groups 8 --group-size 8
-# offline check first (no account, no training): --dry-run builds pool + env + prompt.
 ```
 
-Stage 3.5 first: before any of this, run the base model with a few examples in the prompt
-(no training, no account) on the escalated windows, to see whether fine-tuning is even
-worth it.
+Pass `--dry-run` to `train_grpo` to validate pool construction, environment setup, and prompt formatting locally without remote API calls.
 
-## 7. Fallback if Tinker is unavailable or not free
+## 7. Local Fallback
 
-- Few-shot the base model (no training) and report that.
-- Local LoRA on the M1 Max with MLX or Unsloth on a small model (e.g. a 4B), accepting
-  lower capability.
-Either keeps the project moving without Tinker.
+If Tinker is unavailable or outside budget:
+* Run few-shot prompting directly against the base model without fine-tuning.
+* Run local LoRA fine-tuning on Apple Silicon (MLX or Unsloth) with a smaller base model (e.g., 4B parameters).
