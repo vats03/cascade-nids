@@ -1,11 +1,5 @@
-"""Live SOC dashboard for the two-stage detector (Streamlit).
+# Live SOC dashboard for the two-stage detector (Streamlit).
 
-Deploy to Streamlit Community Cloud for a public live URL (not static): point it at
-dashboard/app.py with dashboard/requirements.txt. It reads real pipeline output, either a
-SQLite store (data/soc_events.db, written by the local FastAPI orchestrator for true live
-monitoring) or a bundled dashboard/demo_events.json (so the hosted site shows real
-recorded detections with no backend). A replay control streams events for a live feel.
-"""
 from __future__ import annotations
 
 import json
@@ -48,7 +42,7 @@ st.caption(f"Source: {src}. Stage 1 clears the benign bulk in microseconds; esca
            "windows carry the Stage-2 LLM verdict, MITRE technique and evidence flows. "
            "Header/metadata only, no packet payload.")
 
-# ---- replay control (live feel) ----
+# replay control (live feel)
 n = len(df)
 with st.sidebar:
     st.header("Replay")
@@ -57,7 +51,7 @@ with st.sidebar:
     st.caption("Auto-advance streams one event/sec to simulate real-time.")
 view = df.iloc[:shown]
 
-# ---- KPI strip ----
+# KPI strip
 mal = (view["verdict"] == "MALICIOUS").sum()
 is_s2 = view.get("decided_by") == "STAGE2" if "decided_by" in view else pd.Series([False] * len(view))
 esc = int(is_s2.sum())
@@ -73,7 +67,7 @@ if llm_lat == llm_lat:
     st.caption(f"Stage-1 gate decides every window in well under a millisecond; the LLM "
                f"triages only the escalated minority (~{llm_lat / 1000:.1f}s each).")
 
-# ---- charts ----
+# charts
 left, right = st.columns(2)
 with left:
     st.subheader("MITRE ATT&CK techniques")
@@ -91,7 +85,7 @@ with right:
                            "count": [shown - int(esc), int(esc)]})
     st.plotly_chart(px.pie(routed, names="stage", values="count", hole=0.5), width="stretch")
 
-# ---- alert feed ----
+# alert feed
 st.subheader("Live alert feed")
 cols = [c for c in ["detected_at_utc", "host_ip", "verdict", "severity",
                     "mitre_technique_id", "stage1_prob", "decided_by", "mitigation_action"]
@@ -101,7 +95,7 @@ st.dataframe(feed.style.map(
     lambda v: "color: #e45757" if v == "MALICIOUS" else "", subset=["verdict"]
     ) if "verdict" in feed else feed, width="stretch", height=280)
 
-# ---- drilldown ----
+# drilldown
 st.subheader("Deep forensics inspector")
 ids = view.get("alert_id", view.index.astype(str))
 pick = st.selectbox("Select an alert", list(ids)[::-1])
