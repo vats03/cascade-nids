@@ -1,10 +1,7 @@
-"""Tier 1: train LightGBM, calibrate, pick gate thresholds, evaluate.
+"""Stage-1 LightGBM training, isotonic calibration, and gate threshold selection.
 
-Splits are by lab run (never random flow/window splits). With >=4 runs the last three
-become threshold/calibration/held-out-test and the rest train; with fewer runs it falls
-back to a seeded window-level split and says so. Calibration uses FrozenEstimator
-(cv="prefit" was removed in scikit-learn 1.8). Thresholds are chosen on a split that is
-NOT the calibration split.
+Splits by run_id when >=4 runs are present (last three runs assigned to calib,
+thresh, and test), falling back to a seeded 4-way window split otherwise.
 """
 from __future__ import annotations
 
@@ -49,16 +46,13 @@ def _four_way(shuffled: pd.DataFrame) -> tuple:
 
 
 def split_stratified(df: pd.DataFrame, seed: int) -> dict[str, pd.DataFrame]:
-    """Random window split stratified by label, so every part has positives and all
-    attack types appear in train and test. This is the standard (optimistic) CIC split:
-    it measures in-distribution detection of KNOWN attack types, and shares windows from
-    the same days across train/test, so treat it as a ceiling, not a generalization test."""
+    """Stratified 60/15/15/10 random window split by label (in-distribution)."""
     pos = df[df["label"] == 1].sample(frac=1.0, random_state=seed).reset_index(drop=True)
     neg = df[df["label"] == 0].sample(frac=1.0, random_state=seed).reset_index(drop=True)
     parts = list(zip(_four_way(pos), _four_way(neg)))
     keys = ["train", "calib", "thresh", "test"]
     out = {k: pd.concat([p, n]).sample(frac=1.0, random_state=seed) for k, (p, n) in zip(keys, parts)}
-    out["mode"] = "stratified window split (in-distribution; optimistic, shares days across train/test)"
+    out["mode"] = "stratified window split (in-distribution)"
     return out
 
 
@@ -88,11 +82,7 @@ def recall_at_fpr(y, p, target_fpr=0.01) -> float:
 
 
 def choose_tau_low(benign_probs: np.ndarray, clear_fraction: float, cfg: dict) -> Thresholds:
-    """Clear the confidently-benign bulk: tau_low is the clear_fraction-quantile of the
-    calibrated probability over BENIGN threshold-split windows, so ~clear_fraction of
-    benign traffic is cleared and the rest (low-confidence benign) plus everything more
-    suspicious is escalated to the LLM. Capped at 0.5 so clearly-malicious windows are
-    never cleared."""
+    """Set tau_low to the clear_fraction quantile of benign threshold-split scores, capped at 0.5."""
     if len(benign_probs):
         lo = min(0.5, float(np.quantile(benign_probs, clear_fraction)))
     else:
@@ -112,10 +102,8 @@ def train(windows_glob: str, out_dir: str, cfg: dict, split_mode: str = "run") -
     sp = split(df, seed, split_mode)
 
     lp = cfg.get("lightgbm", {})
-    # Clamp min_child_samples so a small training set can still split (otherwise the
-    # tree stays a stump and the model predicts a constant). Scales up to the configured
-    # value once there is enough data.
     n_train = len(sp["train"])
+    # Scale min_child_samples down on small splits so trees can still split.
     min_child = min(lp.get("min_child_samples", 50), max(5, n_train // 10))
     model = lgb.LGBMClassifier(
         objective="binary", n_estimators=200, learning_rate=0.05,
@@ -160,8 +148,8 @@ def train(windows_glob: str, out_dir: str, cfg: dict, split_mode: str = "run") -
         "pr_auc": float(average_precision_score(y_test, p_test)) if n_mal else None,
         "recall_at_1pct_fpr": recall_at_fpr(y_test, p_test) if 0 < n_mal < n_test else None,
         "escalation_rate": escalated / n_test if n_test else None,
-        "gate_miss_rate": miss / n_mal if n_mal else None,      # malicious wrongly cleared
-        "benign_clear_rate": benign_cleared / n_ben if n_ben else None,  # benign handled by Stage 1
+        "gate_miss_rate": miss / n_mal if n_mal else None,
+        "benign_clear_rate": benign_cleared / n_ben if n_ben else None,
         "tau_low": taus.tau_low,
     }
 
@@ -180,7 +168,7 @@ def main() -> None:
     p.add_argument("--out", default=".")
     p.add_argument("--config", default="configs/default.json")
     p.add_argument("--split", choices=["run", "stratified"], default="run",
-                   help="run = cross-day (generalization); stratified = in-distribution")
+                   help="run = cross-day; stratified = in-distribution")
     a = p.parse_args()
     cfg = json.loads(Path(a.config).read_text()) if Path(a.config).exists() else {}
     m = train(a.windows, a.out, cfg, split_mode=a.split)
