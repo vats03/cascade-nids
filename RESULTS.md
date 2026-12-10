@@ -336,3 +336,20 @@ the policy to the majority class (T1190), so the gain comes from balancing the t
 not more steps. (2) CIC's 9 volumetric-DoS (T1498) windows are read as slow-DoS (T1499),
 because UNSW's coarse DoS maps to T1499; separating them needs a volumetric/slow split of
 UNSW DoS and is a labeling-granularity detail, not a capacity limit.
+
+## P12: End-to-end cascade (integration)
+
+`model/cascade.py` chains the tiers into one runner: PCAP -> Zeek -> per-host 60s windows
+-> Tier-0 Suricata (optional) -> Tier-1 calibrated gate -> Tier-2 LLM on escalated windows
+-> one verdict per window (`model/stage2/infer.py` is the Stage-2 entry). It is header/
+metadata only: no tier reads packet payload, only Zeek flow records and sanitized SNI/DNS,
+so it runs on encrypted traffic unchanged.
+
+On CIC-2017 Wednesday (held-out day), Stage 1 clears 69% of windows as benign; only the 31%
+escalated reach the LLM. A 40-window end-to-end demo (with the balanced Stage-2 model) routed
+24 to BENIGN at the gate and escalated 16, of which the LLM flagged 3 malicious with MITRE
+ids, severity and evidence flows (e.g. T1071.001 / T1595 / T1499). Two of those three had low
+Stage-1 probability (0.02, 0.006) and were escalated only by a heuristic override
+(high-DNS-entropy / periodic-beacon), then confirmed by the LLM, which is the two-stage design
+earning its keep: cheap gate for the bulk, LLM judgement on the suspicious tail. Offline mode
+(`--no-stage2`) runs Tiers 0-1 with no Tinker account; `--windows` skips Zeek.
