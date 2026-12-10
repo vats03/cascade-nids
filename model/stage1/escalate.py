@@ -1,10 +1,10 @@
-"""Select the windows Stage 1 escalates to the LLM (what Stage 2 actually sees).
+"""Score windows with a saved Stage-1 model and write gated escalations to JSONL.
 
-Scores each window with the saved calibrated model and applies the gate; writes the
-escalated rows (full window records, plus stage1_prob) so build_sft_data can turn them
-into SFT examples. Note: scoring is in-sample unless the model was trained on other data;
-for a first SFT that is acceptable and documented (out-of-fold escalation is a v2 refinement).
+Outputs full window records with `stage1_prob` attached for downstream Stage-2
+dataset generation. Pass a model trained on a disjoint split to avoid in-sample
+escalation bias.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
-from model.stage1.calibrated import Stage1Model  # noqa: F401  (registers class for unpickle)
+from model.stage1.calibrated import Stage1Model  # noqa: F401
 from model.stage1.gate import Thresholds, route
 from pipeline.features import CATEGORICAL, FEATURES
 
