@@ -1,10 +1,8 @@
-"""Build dashboard/demo_events.json from an end-to-end cascade run (model/cascade.py output)
-so the hosted Streamlit app shows real recorded detections with no backend.
-
+"""
 Each event carries the real cascade decision: Stage-1 probability and gate override, the
 final verdict, and, for escalated windows, the Stage-2 LLM verdict JSON (technique, severity,
 evidence flows, reasoning). Serialized window text and OWASP/CVE come from the source windows.
-Timeline comes from each window's start time, so the app's replay streams them in order.
+Timeline comes from each window's start time.
 """
 from __future__ import annotations
 
