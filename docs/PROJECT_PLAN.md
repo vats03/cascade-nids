@@ -35,7 +35,7 @@ Local Host -> Tinker (SFT / GRPO) -> Export LoRA Adapter
 ## 2. Detection Tiers
 
 * **Tier 0 (Suricata):** ET Open rules and custom indicator lists running inline at per-packet latency.
-* **Tier 1 (LightGBM):** 19 Zeek window features, isotonic-calibrated with `FrozenEstimator`, paired with a 3-way gate (`tau_low`, `tau_high`) and deterministic overrides (DNS entropy, beacon regularity, protocol pivot). Escalates 5-15% of windows to Tier 2. Calibration and threshold selection run on disjoint splits.
+* **Tier 1 (LightGBM):** 19 Zeek window features wrapped with a prefit isotonic calibrator (`model/stage1/calibrated.py`), paired with a 3-way gate (`tau_low`, `tau_high`) and deterministic overrides (DNS entropy, beacon regularity, protocol pivot). Escalates 5-15% of windows to Tier 2. Calibration and threshold selection run on disjoint splits.
 * **Tier 2 (Inkling-2-Mini LoRA):** Outputs structured JSON (`verdict`, `severity`, `attack_tier`, `mitre_technique`, `evidence_flows`, `reasoning`) on escalated windows. Attacker-controlled strings are replaced with structural descriptors before prompt assembly to mitigate prompt injection.
 
 ## 3. Model Training and Offline Transfer
