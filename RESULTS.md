@@ -370,3 +370,32 @@ clears 69%, so the 4.3 s LLM only runs on the escalated 31%. Mean per-window lat
 from 4.29 s (LLM on everything) to ~1.33 s (gate + LLM on the tail), ~3.2x. The end-to-end
 number is LLM-bound; a local or batched LLM would cut it further. The microsecond claim holds
 for the Tier-1 gate compute, which is where the bulk of traffic is decided.
+
+## P14: Evasion and leakage audit (Stage-1 gate)
+
+`scripts/evasion_audit.py` perturbs the features each evasion tactic would change on 891
+real held-out malicious windows, re-scores with the calibrated gate, and reports escalation
+recall (fraction still routed to the LLM; a drop = the attacker cleared a malicious window
+as benign).
+
+| | escalation recall |
+|---|---|
+| baseline (no evasion) | 0.987 |
+| jitter (defeat beacon heuristic) | 0.987 |
+| packet padding | 0.987 |
+| DNS splitting / entropy-normalise | 0.988 |
+| decoy flows | 0.967 |
+| low-and-slow | 0.948 |
+
+Leakage audit (zero one feature, re-score): escalation recall stays in 0.945-1.00 whichever
+single feature is corrupted (duration_max is the most load-bearing at 0.945; zeroing iat_cv
+rises to 1.00 because it trips the periodic-beacon heuristic).
+
+**Finding.** The gate is robust: no tactic drops escalation recall below 0.95, because it
+escalates on the learned probability OR a heuristic, so defeating one signal (e.g. jitter vs
+the beacon rule) does not clear a window the model still scores suspicious. And detection is
+not pinned to any one feature, there is no single corruption that collapses it, which is the
+leakage check passing. Low-and-slow is the most effective tactic (and the hardest attack
+class generally), the honest weak point. Caveats: this perturbs derived features (the window
+records carry no raw flows), and measures the gate's escalation recall, the security-relevant
+first line, not the Stage-2 verdict on an evaded-but-escalated window.
