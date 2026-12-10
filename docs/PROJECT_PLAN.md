@@ -35,7 +35,7 @@ Local Host -> Tinker (SFT / GRPO) -> Export LoRA Adapter
 ## 2. Detection Tiers
 
 * **Tier 0 (Suricata):** ET Open rules and custom indicator lists running inline at per-packet latency.
-* **Tier 1 (LightGBM):** 19 Zeek window features wrapped with a prefit isotonic calibrator (`model/stage1/calibrated.py`), paired with a 3-way gate (`tau_low`, `tau_high`) and deterministic overrides (DNS entropy, beacon regularity, protocol pivot). Escalates 5-15% of windows to Tier 2. Calibration and threshold selection run on disjoint splits.
+* **Tier 1 (LightGBM):** 19 Zeek window features wrapped with a prefit isotonic calibrator (`model/stage1/calibrated.py`), paired with a threshold gate (`tau_low`) and heuristic overrides (DNS entropy, periodic beaconing). Clears confident-benign windows and escalates the remainder (5-15% of traffic) to Tier 2. Calibration and threshold selection run on disjoint splits.
 * **Tier 2 (Inkling-2-Mini LoRA):** Outputs structured JSON (`verdict`, `severity`, `attack_tier`, `mitre_technique`, `evidence_flows`, `reasoning`) on escalated windows. Attacker-controlled strings are replaced with structural descriptors before prompt assembly to mitigate prompt injection.
 
 ## 3. Model Training and Offline Transfer
@@ -48,7 +48,7 @@ SFT and optional GRPO run on Tinker (`thinkingmachines/Inkling-2-Mini:peft:65536
 ## 4. Execution Phases
 
 1. **P1 Platform and Data:** Isolated Docker lab, Zeek capture, label join, and sanitization into `data/windows.jsonl`.
-2. **P2 Tier 1:** LightGBM training, isotonic calibration, and 3-way gate validation on the held-out variant.
+2. **P2 Tier 1:** LightGBM training, isotonic calibration, and escalation gate validation on the held-out variant.
 3. **P3 Tier 0:** Suricata with ET Open rules; `tcpreplay` throughput and per-packet latency benchmarks.
 4. **P4 Tier 2:** Few-shot baseline, SFT, and GRPO alignment on the escalated slice.
 5. **P5 Integration:** Sensor pipeline, isolated detection network, and local GGUF model serving.
