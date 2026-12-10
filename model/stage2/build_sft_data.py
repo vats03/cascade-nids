@@ -1,10 +1,5 @@
-"""Build SFT chat data from labelled windows (see docs/TRAINING.md).
+"""Generate run-split SFT chat JSONL files from labeled windows."""
 
-Each example: system prompt (output JSON only) + user (sanitized serialized window) +
-assistant (the correct JSON target). Targets are derived deterministically from the
-window labels; the `reasoning` string is templated from features and the evidence flows
-(stated honestly, not model-written). Split by run so train/val do not share a capture.
-"""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +15,6 @@ SYSTEM = (
     "evidence_flows is the list of flow numbers that justify a MALICIOUS verdict."
 )
 
-# Deterministic maps from the MITRE technique to severity / attack tier.
 _TIER = {"T1071.001": "MULTI_STAGE_C2", "T1071.004": "MULTI_STAGE_C2",
          "T1041": "EXFIL", "T1595": "COMMODITY"}
 _SEVERITY = {"T1041": "CRITICAL", "T1071.004": "HIGH", "T1071.001": "HIGH",
@@ -36,19 +30,14 @@ def _target(w: dict) -> dict:
     mitre = w.get("mitre")
     ev = w.get("evidence_flows", [])
     f = w["features"]
-    # Keep reasoning short: the flow indices live in evidence_flows, so do NOT repeat the
-    # full list in prose (that bloated outputs and truncated the JSON at inference).
     reasoning = (
         f"{len(ev)} of {int(f['flow_count'])} flows show the malicious pattern; "
         f"IAT cv={f['iat_cv']:.2f}, DNS entropy={f['dns_max_entropy']:.2f}, "
         f"{int(f['unique_dst_ips'])} destinations. Technique {mitre}."
     )
-    return {"verdict": "MALICIOUS",
-            "severity": _SEVERITY.get(mitre, "HIGH"),
+    return {"verdict": "MALICIOUS", "severity": _SEVERITY.get(mitre, "HIGH"),
             "attack_tier": _TIER.get(mitre, "MULTI_STAGE_C2"),
-            "mitre_technique": mitre,
-            "evidence_flows": ev,
-            "reasoning": reasoning}
+            "mitre_technique": mitre, "evidence_flows": ev, "reasoning": reasoning}
 
 
 def _example(w: dict) -> dict:
