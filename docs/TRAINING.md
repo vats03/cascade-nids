@@ -70,12 +70,7 @@ Implemented in `model/stage2/verifiers.py` and `model/stage2/train_grpo.py`.
 * Updates execute via `assemble_training_data` followed by `train_step(loss_fn="importance_sampling")`.
 * Resumes from the SFT state via `create_training_client_from_state`. Per-iteration sampling uses transient snapshots to avoid consuming durable checkpoint slots, while `save_state(overwrite=True)` and `grpo_done.json` handle time-capped runs (`--max-minutes`) and automatic resumption.
 
-### Training Scope
-GRPO optimizes the verifiable objective directly (verdict accuracy, evidence-flow localization, citation validity, and false-positive reduction) rather than token-level imitation. It cannot synthesize attack families absent from the training split; cross-day MITRE attribution gaps require broader dataset coverage. Because SFT already reaches ~0.99 verdict F1 in-distribution, GRPO is benchmarked against SFT primarily on the held-out evaluation day.
-
 ## 6. Running the Pipeline
-
-Evaluate a few-shot baseline on the base model over escalated windows before launching fine-tuning to establish a non-trained reference point.
 
 ```bash
 # 1. Build SFT chat JSONL from escalated windows
