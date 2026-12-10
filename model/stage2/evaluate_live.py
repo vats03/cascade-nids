@@ -1,12 +1,5 @@
-"""Stage-2 live evaluation: sample completions from a model (base few-shot/zero-shot or a
-fine-tuned LoRA sampler checkpoint), parse them, and score with model.stage2.metrics.
-Needs Tinker auth. Lets us compare base vs SFT vs (later) GRPO on the same held-out set.
+"""Sample and score Stage-2 completions on Tinker against a labeled chat JSONL split."""
 
-Grounded in tinker 0.42.0 + tinker-cookbook: renderer.build_generation_prompt builds the
-prompt up to the assistant turn; SamplingClient.sample returns token ids; parse_response
-turns them back into the assistant message. Temperature defaults to 0.0 for deterministic,
-valid JSON (see docs/TRAINING.md).
-"""
 from __future__ import annotations
 
 import argparse
@@ -21,8 +14,7 @@ BASE_MODEL = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
 
 
 def _to_text(c) -> str:
-    """parse_response content may be a str or a list of segments (strings or
-    {"text"/"content": ...} dicts), depending on thinking mode. Normalize to a string."""
+    """Normalize parse_response content (str or segment list) to a string."""
     if isinstance(c, str):
         return c
     if isinstance(c, list):
@@ -37,8 +29,6 @@ def _to_text(c) -> str:
 
 
 def _sampled_tokens(resp) -> list[int]:
-    """SampleResponse shape is not documented via model_fields; find the token-id list
-    defensively and fail loudly (with the real attrs) if the shape differs."""
     for seq_attr in ("sequences", "samples", "sampled_sequences"):
         seqs = getattr(resp, seq_attr, None)
         if seqs:
@@ -52,21 +42,17 @@ def _sampled_tokens(resp) -> list[int]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", required=True, help="val.jsonl chat examples with gold assistant")
-    ap.add_argument("--base-model", default=None, help="baseline: sample the base model")
+    ap.add_argument("--data", required=True, help="chat JSONL split with gold assistant targets")
+    ap.add_argument("--base-model", default=None, help="base model identifier")
     ap.add_argument("--sampler-path", default=None, help="fine-tuned sampler checkpoint path")
     ap.add_argument("--out", default="reports/stage2_eval.json")
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--max-tokens", type=int, default=300)
-    ap.add_argument("--effort", type=float, default=0.9,
-                    help="thinking effort for build_generation_prompt; lower = less "
-                         "chain-of-thought (fairer base-model baseline)")
+    ap.add_argument("--effort", type=float, default=0.9, help="reasoning effort for prompt rendering")
     ap.add_argument("--few-shot", type=int, default=0, help="prepend N balanced example pairs")
-    ap.add_argument("--shots-file", default=None, help="jsonl of SFT examples to draw shots from")
+    ap.add_argument("--shots-file", default=None, help="JSONL file to draw few-shot examples from")
     ap.add_argument("--limit", type=int, default=300)
-    ap.add_argument("--dump-preds", default=None,
-                    help="also write the per-window preds (completion+gold) here, for "
-                         "breakdowns such as per-MITRE-technique accuracy")
+    ap.add_argument("--dump-preds", default=None, help="optional path to save per-window predictions")
     a = ap.parse_args()
 
     import tinker
@@ -86,7 +72,6 @@ def main() -> None:
     sp = SamplingParams(max_tokens=a.max_tokens, temperature=a.temperature,
                         stop=r.get_stop_sequences())
 
-    # Few-shot shots (fair baseline for the base model): balanced (input -> gold JSON) pairs.
     shots = []
     if a.few_shot > 0 and a.shots_file:
         srows = [json.loads(l) for l in Path(a.shots_file).read_text().splitlines() if l.strip()]
@@ -110,7 +95,6 @@ def main() -> None:
         prompt = r.build_generation_prompt(conv, effort=a.effort)
         resp = sc.sample(prompt, num_samples=1, sampling_params=sp).result()
         msg, _ = r.parse_response(_sampled_tokens(resp))
-        # parse_response returns a dict {"role","content"}; content may be str or list.
         raw = msg.get("content") if isinstance(msg, dict) else getattr(msg, "content", "")
         completion = _to_text(raw)
         n_flows = ex["messages"][1]["content"].count("FLOW ")
