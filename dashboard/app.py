@@ -1,4 +1,4 @@
-# Live SOC dashboard for the two-stage detector (Streamlit).
+""" Live SOC dashboard for the two-stage detector (Streamlit). """
 
 from __future__ import annotations
 
