@@ -1,136 +1,79 @@
-# Project Plan: Tiered Network Threat Detector (fully virtual, $0)
+# Project Plan: Tiered Network Threat Detector
 
-An ML Security project centered on a fine-tuned LLM for triage and MITRE attribution
-of agentic and commodity malcode. Runs entirely on one Mac with free, open-source
-software. No hardware, no paid licenses. The one-time $1 Tinker balance from the
-original budget covers LLM training.
+A multi-stage network intrusion detection and triage pipeline designed for local execution on macOS. The system pairs deterministic packet inspection and calibrated gradient-boosted flow classification with a fine-tuned local LLM (`Inkling-2-Mini`) for asynchronous incident triage and MITRE ATT&CK attribution.
 
-## 1. Architecture
+## 1. System Architecture
 
-Tiered detection. Each tier does only what it can at its own speed, so every
-performance word maps to a tier that actually delivers it.
+Detection is split across three tiers by latency budget so that heavy model inference never blocks inline packet forwarding:
 
+```text
++----------------------- macOS Host -----------------------+
+|                                                          |
+|  Linux VM (Colima / Lima) — Network Sensor               |
+|  +----------------------------------------------------+  |
+|  |  Docker Lab  -->  Virtual Bridge (veth)            |  |
+|  |                     |                              |  |
+|  |  Tier 0: Suricata + ET Open Rules (per-packet, µs) |  |
+|  |                     | pass                         |  |
+|  |  Tier 1: Zeek -> LightGBM (per-flow window, ms)    |  |
+|  |                     | escalate 5–15%               |  |
+|  +---------------------+------------------------------+  |
+|                        | JSONL over local Unix socket    |
+|                        v                                 |
+|  Tier 2: Inkling-2-Mini LoRA (per-window, seconds)       |
+|          Async triage, MITRE mapping & evidence JSON     |
+|                        |                                 |
+|                        v                                 |
+|          SQLite -> FastAPI -> Streamlit Dashboard        |
++----------------------------------------------------------+
+
+Offline Training Pipeline:
+Mac Host -> Tinker (SFT / GRPO) -> Export LoRA Adapter -> Merge & Quantize (GGUF) -> Local llama.cpp Server
 ```
-          +-----------------  macOS (M1 Max)  -----------------+
-          |                                                     |
-          |   Linux VM (Colima/Lima, free) = the "sensor"       |
-          |   +----------------------------------------------+  |
-          |   |  Docker lab  -->  virtual bridge (veth)       | |
-          |   |                       |                        | |
-          |   |  Tier 0  Suricata + ET rules  per-packet  us  | |
-          |   |                       | passes                 | |
-          |   |  Tier 1  Zeek > LightGBM      per-flow    ms  | |
-          |   |                       | escalate 5-15%         | |
-          |   +-----------------------+------------------------+ |
-          |                           | JSONL over local socket  |
-          |   Analysis (host, local)  v                          |
-          |   Tier 2  Inkling-2-Mini LoRA  per-window  seconds   |
-          |           verdict + MITRE + evidence (OFF blocking)  |
-          |                           |                          |
-          |           SQLite > FastAPI > Streamlit dashboard     |
-          +-----------------------------------------------------+
+## 2. Detection Tiers
 
-  Training (separate, online): Mac host > Tinker free tier > SFT/GRPO
-  > export LoRA > merge+quantize GGUF > load into local Tier 2
-```
+* **Tier 0 (Suricata):** ET Open rules and known-bad indicators running inline at per-packet latency.
+* **Tier 1 (LightGBM):** 19 Zeek window features, isotonic-calibrated with `FrozenEstimator`, using a 3-way gate (`tau_low`, `tau_high`) plus heuristic overrides (DNS entropy, beacon regularity, protocol pivot). Routes 5–15% of traffic to Tier 2. Calibration and threshold selection use separate splits.
+* **Tier 2 (Inkling-2-Mini LoRA):** Outputs structured JSON (`verdict`, `severity`, `attack_tier`, `mitre_technique`, `evidence_flows`, `reasoning`) on escalated windows. Attacker-controlled strings are replaced with structural descriptors before prompt assembly to block prompt injection.
 
-**Core rule:** the LLM is never in the blocking path. Tiers 0 and 1 decide in real
-time; the LLM asynchronously triages and attributes the small escalated slice.
+## 3. Model Training and Offline Transfer
 
-## 2. Claims, stated honestly
+SFT, followed by optional GRPO, runs on Tinker (`thinkingmachines/Inkling-2-Mini:peft:65536:free`, LoRA rank 32). The exported adapter is merged, quantized to GGUF, and loaded into the local Tier 2 `llama.cpp` server so inference never leaves the Mac. Remote checkpoints are deleted after export.
 
-| Claim | How delivered | How reported |
-|---|---|---|
-| Microsecond | Suricata per-packet verdict in the VM (eBPF/XDP optional stretch) | "Per-packet verdict ~N us, measured, virtual interface" |
-| Line-rate | `tcpreplay` into the veth at rising rate | "Sustained N Gbps at 0% drop on a virtual interface" |
-| Air-gapped | Lab net `internal: true`, detection path has no internet, model arrives as a file | "Isolated detection segment; model loaded offline" (not a hardware diode) |
-| Production-ready | Services + health checks, metrics, tests, measured perf, leakage audit | Real; real-tap/HA deployment is out of scope |
-| Leakage-tested | Same-stack data + held-out variant + cross-source + ablation | Numbers in the results table |
+* **SFT Targets:** `verdict`, `severity`, `mitre_technique`, and `evidence_flows` come from ground-truth labels; `reasoning` is templated from window features. Training windows are scored with out-of-fold Stage-1 predictions so the escalated training distribution matches production traffic.
+* **GRPO Reward:** Parse failures receive the heaviest penalty; `verdict` scores `+1` / `-1`; false positives take an extra `-1` penalty (milder than `-2` to preserve recall); `evidence_flows` are scored by F1 against labeled malicious flows; `mitre_technique` adds `+0.5` when correct (not applied to `BENIGN`). Uses `G >= 8`, drops zero-variance groups, and retains a KL penalty term.
 
-## 3. Explicitly out of scope (README will say so)
+## 4. Execution Phases
 
-Live capture off a real network, physical tap/NIC, hardware data-diode, HA failover,
-multi-gigabit physical line-rate. Virtual equivalents are measured and labeled as such.
+1. **P1 Platform + Data:** Colima/Lima VM, same-stack lab, Zeek capture, label join, and sanitization into `data/windows.jsonl`.
+2. **P2 Tier 1:** LightGBM training, calibration, and 3-way gate validation on the held-out variant.
+3. **P3 Tier 0:** Suricata with ET Open rules; `tcpreplay` line-rate and per-packet latency benchmarks.
+4. **P4 Tier 2:** Few-shot baseline, SFT, and optional GRPO (must outperform a second tree on the escalated slice).
+5. **P5 Integration:** VM sensor pipeline, isolated detection network, and offline model loading.
+6. **P6 Dashboard + Replay:** SQLite persistence, FastAPI backend, and Streamlit inspection UI.
+7. **P7 Evaluation:** Ablations, evasion suite, leakage audit, and performance benchmarks.
 
-## 4. Data (decides whether results are real)
+## 5. Evaluation Suite (P7)
 
-**Same-stack capture.** Benign `workstation` and malicious `implant` build from one
-image (`lab/Dockerfile`) with the same libraries (`lab/common/net.py`), so only
-behavior differs, not fingerprint. Capture on the virtual bridge, never the implant
-namespace. IP and domain strings are tokenized per window, so the model cannot key on
-the C2 address.
+* **Model & Tier Ablations (Held-Out Test Set):** Tier 1 alone vs. Tier 1 + second LightGBM on escalated windows vs. few-shot base LLM vs. SFT LLM vs. SFT + GRPO.
+* **Evasion Variants (Frozen Models):** 50% timing jitter, packet padding, 10x decoy flows, User-Agent rotation with DNS splitting, and low-and-slow exfiltration.
+* **Prompt-Injection Verification:** Payloads embedded in SNI, DNS queries, and User-Agent headers to confirm the LLM never receives raw attacker strings.
+* **Leakage Audit:** Held-out implant variant, cross-source transfer, and feature corruption tests (TTL and packet sizes) to verify behavioral generalization. All reported metrics come directly from logged runs.
 
-- **Agentic/novel malcode:** synthesized in the lab.
-- **Commodity malcode:** CIC-IDS2017 (benign + attacks captured together on one
-  testbed), with its known label caveats noted.
-- **Labels:** implant run-log join on 5-tuple + time (lab); CSV join (CIC). A window is
-  MALICIOUS if any flow in it is; its MITRE label is the majority technique of its
-  malicious flows.
-- **Splits:** by lab run and capture day; one implant variant held out entirely for
-  test; plus a cross-source test (train lab / test CIC). Never random flow-level splits.
-
-## 5. Tiers
-
-- **Tier 0 (Suricata):** ET Open rules + known-bad indicators. Deterministic, per-packet
-  speed, inline.
-- **Tier 1 (LightGBM):** 19 Zeek window features, isotonic-calibrated with
-  `FrozenEstimator`, 3-way gate (`tau_low`, `tau_high`) plus heuristic overrides
-  (DNS entropy, beacon regularity, protocol pivot). Routes 5-15% to Tier 2.
-  Calibration and threshold-picking use separate splits.
-- **Tier 2 (Inkling-2-Mini LoRA):** structured JSON (verdict, severity, attack_tier,
-  MITRE technique, evidence_flows, reasoning) on escalated windows. Attacker-controlled
-  strings are replaced with structural descriptors before the prompt, closing the
-  injection channel.
-
-## 6. Model training and offline transfer
-
-SFT, then optional GRPO, on Tinker free tier (`thinkingmachines/Inkling-2-Mini:peft:65536:free`,
-LoRA rank 32) > export adapter > merge + quantize to GGUF > load into the local Tier 2
-server (llama.cpp). Inference never leaves the Mac. Remote checkpoints deleted after export.
-
-- SFT targets: verdict/severity/MITRE/evidence_flows come from labels; `reasoning` is
-  templated from the window's features (stated honestly). Training windows scored with
-  out-of-fold Stage-1 predictions so the escalated training set matches deployment.
-- Reward (GRPO): parse-failure worst; verdict +1/-1; false-positive extra -1 (milder
-  than the original -2 so recall is not suppressed); evidence rewarded by F1 vs labelled
-  malicious flows (empty list earns nothing on malicious windows); MITRE +0.5 when
-  correct, not applied to BENIGN. G >= 8, drop zero-variance groups, keep a KL term.
-
-## 7. Execution phases (gated, no timeline)
-
-1. **P1 Platform + data:** Colima/Lima VM; same-stack lab; Zeek + label join + sanitize
-   -> labeled windows (`data/windows.jsonl`).
-2. **P2 Tier 1:** LightGBM + calibration + gate. First real number on the held-out variant.
-3. **P3 Tier 0:** Suricata + ET rules; `tcpreplay` line-rate + per-packet latency benchmark.
-4. **P4 Tier 2:** few-shot baseline -> SFT -> optional GRPO; must beat the tree on the
-   escalated slice.
-5. **P5 Integration:** VM sensor pipeline, isolated detection net, offline model load.
-6. **P6 Dashboard + replay.**
-7. **P7 Evaluation:** ablation, evasion suite, leakage audit, performance benchmark.
-
-### Evaluation (P7)
-
-Ablation on the held-out test set: Tier 1 alone; + second LightGBM on escalated windows
-(is an LLM needed?); + few-shot base LLM; + SFT LLM; + SFT+GRPO. Evasion variants on
-frozen models: 50% jitter, packet padding, 10x decoy flows, UA rotation + DNS splitting,
-low-and-slow. Prompt-injection test (payload in SNI/DNS/UA) should show the LLM never
-sees raw strings. Leakage audit: held-out variant, cross-source, feature ablation
-(corrupt TTL/sizes and confirm detection holds). All table cells come from logged runs.
-
-## 8. Reproducibility
+## 6. Reproducibility
 
 Seeds for splits, LightGBM, sampling. Pinned base-model revision, deps, Zeek version in
 each report. Every experiment writes `reports/<run_id>/{config,metrics}.json`. Unit
 tests for serializer, sanitizer, labeller, verifiers.
 
-## 9. Safety
+## 7. Safety
 
 Lab network `internal: true`. Implant is scripted, lab-only, hardcoded lab targets, not
 released as a standalone tool. MTA archives (if used) parsed as PCAP only; executables
 never run. Forensics maps (real IPs from public data) stay in gitignored `data/`.
 CIC-IDS2017 and CTU-13 credited; derived data not republished.
 
-## 10. Limitations (for the README)
+## 8. Limitations (for the README)
 
 Mostly synthetic traffic from one implant family. 60 s windows miss slow multi-day
 campaigns. Encrypted Client Hello would hide SNI features. SFT reasoning text is
