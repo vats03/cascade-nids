@@ -98,9 +98,3 @@ uv run python -m model.stage2.train_grpo \
 ```
 
 Pass `--dry-run` to `train_grpo` to validate pool construction, environment setup, and prompt formatting locally without remote API calls.
-
-## 7. Local Fallback
-
-If Tinker is unavailable or outside budget:
-* Run few-shot prompting directly against the base model without fine-tuning.
-* Run local LoRA fine-tuning on Apple Silicon (MLX or Unsloth) with a smaller base model (e.g., 4B parameters).
