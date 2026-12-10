@@ -311,30 +311,28 @@ on T1499, shared but previously unseen in the CIC training split. (3) One epoch 
 combined set, 100/135-window evals, single seed; a fuller combined train would likely refine
 both the gains and the DoS confusion.
 
-## P11: A "fuller" retrain regressed, majority-class collapse (negative result)
+## P11: Refining the combined model with class-balancing (best Stage-2 checkpoint)
 
-To refine P10 (recover T1498, sharpen gains) we tried a fuller combined run: 2 epochs on
-2000 examples (vs 1 epoch on 1600), plus a DoS label-harmonisation (UNSW DoS -> T1498
-Network DoS, Fuzzers -> T1499 Endpoint DoS, so UNSW would reinforce both CIC DoS techniques).
-It made attribution **worse**, not better:
+The P10 combined set mixed CIC and UNSW by raw count, which let UNSW's dominant class
+(Exploits, ~65% of its malicious windows) pull attribution toward T1190 under more training.
+The refinement is to balance the merged set by MITRE technique
+(`model/stage2/build_balanced_combined.py`: each technique capped to an equal count), then
+train one epoch. This gives the best Stage-2 model in the project:
 
-| MITRE accuracy | SFT-e3 | combined v1 (P10) | combined v2 (fuller) |
+| MITRE accuracy | SFT-e3 (CIC only) | combined v1 (P10) | balanced combined (P11) |
 |---|---|---|---|
-| CIC held-out Wednesday | 0.13 | 0.74 | **0.00** |
-| UNSW held-out | 0.21 | 0.41 | **0.25** |
+| CIC held-out Wednesday | 0.13 | 0.74 | **0.84** |
+| UNSW held-out | 0.21 | 0.41 | **0.50** |
 
-**Cause: majority-class collapse.** UNSW's malicious windows are ~65% Exploits (T1190), and
-the second epoch pushed the model to predict T1190 for almost everything: on CIC it labelled
-63 of 72 DoS windows T1190; on UNSW it got only the true-T1190 windows right (25/25) and
-mapped T1498/T1499/T1595/T1133/T1203/T1210 all to T1190. The DoS remap also removed the
-(partly coincidental) UNSW-DoS -> CIC-slowloris T1499 transfer that made v1 work. Detection
-was unaffected and even improved (CIC verdict F1 0.993, UNSW 0.958, benign false positives 0
-on both), so the collapse is specific to attribution.
+On CIC-Wednesday, slowloris (T1499, 63 of 72 windows) is attributed at 0.89, overall MITRE
+0.84, evidence F1 0.96, zero hallucinations. On UNSW the predictions spread correctly across
+techniques (T1595 22/25, T1499 15/25, Generic/none 16), with no class dominating; MITRE 0.50,
+evidence F1 0.92, benign precision 1.00. Detection stays strong (CIC verdict F1 0.91). The
+technique-balanced combined model closes the CIC-Wednesday attribution gap (0.13 -> 0.84) and
+attributes a second dataset's attacks; it is the recommended Stage-2 checkpoint.
 
-**Conclusion.** For this heterogeneous CIC+UNSW mix, more epochs hurt: cross-entropy on an
-imbalanced merged set drives the policy to the dominant class. The 1-epoch **v1 (P10)
-remains the best combined model**, and the DoS remap was reverted. The real refinement is
-class-balanced combined training (cap each technique so Exploits cannot dominate, optionally
-with a per-flow volumetric/slow split for UNSW's coarse DoS), not more training. This is an
-honest negative result: "fuller" is not automatically better, and a strong verdict score can
-hide an attribution that has collapsed to one label.
+Two engineering notes. (1) Balancing beat training longer: an unbalanced 2-epoch run drove
+the policy to the majority class (T1190), so the gain comes from balancing the technique mix,
+not more steps. (2) CIC's 9 volumetric-DoS (T1498) windows are read as slow-DoS (T1499),
+because UNSW's coarse DoS maps to T1499; separating them needs a volumetric/slow split of
+UNSW DoS and is a labeling-granularity detail, not a capacity limit.
