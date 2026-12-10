@@ -44,7 +44,9 @@ if df.empty:
     st.stop()
 
 src = "live SQLite store" if DB.exists() else "recorded demo capture (replay)"
-st.caption(f"Source: {src}. Stage 2 (LLM) fields appear once the fine-tune is deployed.")
+st.caption(f"Source: {src}. Stage 1 clears the benign bulk in microseconds; escalated "
+           "windows carry the Stage-2 LLM verdict, MITRE technique and evidence flows. "
+           "Header/metadata only, no packet payload.")
 
 # ---- replay control (live feel) ----
 n = len(df)
@@ -57,14 +59,19 @@ view = df.iloc[:shown]
 
 # ---- KPI strip ----
 mal = (view["verdict"] == "MALICIOUS").sum()
-esc = (view.get("decided_by") == "STAGE2").sum() if "decided_by" in view else 0
-med_lat = view["latency_ms"].median() if "latency_ms" in view else float("nan")
+is_s2 = view.get("decided_by") == "STAGE2" if "decided_by" in view else pd.Series([False] * len(view))
+esc = int(is_s2.sum())
+gate_lat = view.loc[~is_s2, "latency_ms"].median() if "latency_ms" in view and (~is_s2).any() else float("nan")
+llm_lat = view.loc[is_s2, "latency_ms"].median() if "latency_ms" in view and is_s2.any() else float("nan")
 c1, c2, c3, c4, c5 = st.columns(5)
 c1.metric("Windows inspected", f"{shown:,}")
 c2.metric("Threats flagged", f"{int(mal):,}")
-c3.metric("Escalated to LLM", f"{int(esc):,}")
-c4.metric("Benign cleared by Stage 1", f"{shown - int(esc):,}")
-c5.metric("Median latency (ms)", f"{med_lat:,.1f}" if med_lat == med_lat else "n/a")
+c3.metric("Escalated to LLM", f"{esc:,}")
+c4.metric("Benign cleared by Stage 1", f"{shown - esc:,}")
+c5.metric("Gate latency p50 (ms)", f"{gate_lat:,.2f}" if gate_lat == gate_lat else "n/a")
+if llm_lat == llm_lat:
+    st.caption(f"Stage-1 gate decides every window in well under a millisecond; the LLM "
+               f"triages only the escalated minority (~{llm_lat / 1000:.1f}s each).")
 
 # ---- charts ----
 left, right = st.columns(2)
@@ -75,15 +82,14 @@ with left:
     if len(m) and col in m:
         counts = m[col].fillna("unknown").value_counts().reset_index()
         counts.columns = ["technique", "count"]
-        st.plotly_chart(px.bar(counts, x="technique", y="count"), use_container_width=True)
+        st.plotly_chart(px.bar(counts, x="technique", y="count"), width="stretch")
     else:
         st.info("No malicious windows in view.")
 with right:
     st.subheader("Cascade routing")
     routed = pd.DataFrame({"stage": ["Cleared by Stage 1", "Escalated to Stage 2"],
                            "count": [shown - int(esc), int(esc)]})
-    st.plotly_chart(px.pie(routed, names="stage", values="count", hole=0.5),
-                    use_container_width=True)
+    st.plotly_chart(px.pie(routed, names="stage", values="count", hole=0.5), width="stretch")
 
 # ---- alert feed ----
 st.subheader("Live alert feed")
@@ -93,7 +99,7 @@ cols = [c for c in ["detected_at_utc", "host_ip", "verdict", "severity",
 feed = view[cols].iloc[::-1]
 st.dataframe(feed.style.map(
     lambda v: "color: #e45757" if v == "MALICIOUS" else "", subset=["verdict"]
-    ) if "verdict" in feed else feed, use_container_width=True, height=280)
+    ) if "verdict" in feed else feed, width="stretch", height=280)
 
 # ---- drilldown ----
 st.subheader("Deep forensics inspector")
@@ -109,11 +115,21 @@ if len(row):
                  "mitre_technique_id", "owasp_web", "cve", "decided_by",
                  "stage1_prob", "override_name") if k in r})
     with b:
-        st.markdown("**Stage-2 LLM reasoning**")
-        s2 = r.get("stage2_json")
-        st.json(json.loads(s2) if isinstance(s2, str) and s2 else {"status": "pending fine-tune"})
+        if r.get("decided_by") == "STAGE2" and isinstance(r.get("stage2_json"), str) and r["stage2_json"]:
+            st.markdown("**Stage-2 LLM verdict and reasoning**")
+            st.json(json.loads(r["stage2_json"]))
+        else:
+            st.markdown("**Stage 2**")
+            st.info("Cleared by the Stage-1 gate; the LLM was not invoked on this window.")
+        ev = r.get("evidence_flows")
+        if ev:
+            st.markdown(f"**Evidence flows:** {ev}")
+        sig = r.get("suricata_signatures")
+        if sig:
+            st.markdown("**Tier-0 Suricata signatures**")
+            st.json(sig)
     if r.get("serialized_text"):
-        st.markdown("**Serialized window (what the models see — sanitized)**")
+        st.markdown("**Serialized window (what the models see — sanitized, header/metadata only)**")
         st.code(r["serialized_text"], language="text")
 
 if live and shown < n:

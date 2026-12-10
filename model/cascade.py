@@ -112,7 +112,8 @@ def assemble_results(windows: list[dict], verdicts: dict[str, dict], run_stage2:
             if v is not None:
                 r.update(final_verdict=v["verdict"], final_mitre=v.get("mitre_technique"),
                          evidence_flows=v.get("evidence_flows", []),
-                         severity=v.get("severity"), decided_by="stage2_llm")
+                         severity=v.get("severity"), decided_by="stage2_llm",
+                         attack_tier=v.get("attack_tier"), stage2=v)
             else:
                 r.update(final_verdict="ESCALATED" if not run_stage2 else "ESCALATED_PARSE_FAIL",
                          final_mitre=None, evidence_flows=[],

@@ -1,83 +1,86 @@
-"""Build dashboard/demo_events.json from pipeline output so the hosted Streamlit app shows
-real recorded detections (no backend needed). Verdicts reflect the Stage-1 gate; Stage-2
-LLM verdict/reasoning are merged from a stage2 outputs file (window_id -> JSON) when the
-fine-tune is deployed, otherwise left pending. Run on a machine with the model + libomp.
+"""Build dashboard/demo_events.json from an end-to-end cascade run (model/cascade.py output)
+so the hosted Streamlit app shows real recorded detections with no backend.
+
+Each event carries the real cascade decision: Stage-1 probability and gate override, the
+final verdict, and, for escalated windows, the Stage-2 LLM verdict JSON (technique, severity,
+evidence flows, reasoning). Serialized window text and OWASP/CVE come from the source windows.
+Timeline comes from each window's start time, so the app's replay streams them in order.
 """
 from __future__ import annotations
 
 import argparse
 import glob
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
-import joblib
-import pandas as pd
+# measured per-tier latency (RESULTS.md P13): microsecond gate, seconds for the LLM
+_STAGE1_MS = 0.6
+_STAGE2_MS = 4300.0
 
-from model.stage1.calibrated import Stage1Model  # noqa: F401  (unpickle)
-from model.stage1.gate import Thresholds, route
-from pipeline.features import CATEGORICAL, FEATURES
+
+def _iso(start_ts) -> str:
+    try:
+        return datetime.fromtimestamp(int(start_ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (ValueError, TypeError, OSError):
+        return "1970-01-01T00:00:00Z"
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--windows", required=True)
-    ap.add_argument("--model", default="cic_strat/models/stage1.joblib")
-    ap.add_argument("--thresholds", default="cic_strat/models/thresholds.json")
-    ap.add_argument("--stage2", default=None, help="optional jsonl: {window_id, stage2_json}")
+    ap.add_argument("--cascade", required=True, help="cascade.py output jsonl")
+    ap.add_argument("--windows", required=True, help="source windows jsonl (serialized_text, taxonomy)")
     ap.add_argument("--out", default="dashboard/demo_events.json")
-    ap.add_argument("--limit", type=int, default=1500)
     a = ap.parse_args()
 
-    model = joblib.load(a.model)
-    t = json.loads(Path(a.thresholds).read_text())
-    taus = Thresholds(**{k: v for k, v in t.items()
-                         if k in ("tau_low", "dns_max_entropy", "iat_cv_max",
-                                  "min_beacon_flows", "tau_high")})
-    s2 = {}
-    if a.stage2 and Path(a.stage2).exists():
-        for l in Path(a.stage2).read_text().splitlines():
+    win = {}
+    for p in sorted(glob.glob(a.windows)):
+        for l in Path(p).read_text().splitlines():
             if l.strip():
-                d = json.loads(l)
-                s2[d["window_id"]] = d.get("stage2_json")
+                r = json.loads(l)
+                win[r["window_id"]] = r
 
-    rows = [json.loads(l) for p in sorted(glob.glob(a.windows))
-            for l in Path(p).read_text().splitlines() if l.strip()][: a.limit]
-    df = pd.DataFrame([r["features"] for r in rows])
-    for c in CATEGORICAL:
-        df[c] = df[c].astype("category")
-    probs = model.predict_proba(df[FEATURES])[:, 1]
+    cascade = [json.loads(l) for l in Path(a.cascade).read_text().splitlines() if l.strip()]
+    events = to_events(cascade, win)
 
-    events = []
-    for i, (r, prob) in enumerate(zip(rows, probs)):
-        decision, override = route(float(prob), r["features"], taus)
-        escalated = decision == "ESCALATE"
-        tax = r.get("taxonomy", {})
-        s2j = s2.get(r["window_id"])
-        verdict = "BENIGN"
-        decided = "STAGE1"
-        if escalated:
-            decided = "STAGE2"
-            verdict = "MALICIOUS" if s2j else "ESCALATED"
-        events.append({
-            "alert_id": r["window_id"], "window_id": r["window_id"],
-            "detected_at_utc": f"2017-07-0{1 + i % 5}T{(9 + i % 8):02d}:{i % 60:02d}:00Z",
-            "host_ip": r["host"], "verdict": verdict,
-            "severity": "HIGH" if escalated else "LOW",
-            "attack_tier": r.get("mitre_label"), "mitre_technique_id": r.get("mitre"),
-            "owasp_web": tax.get("owasp_web"), "cve": tax.get("cve", []),
-            "decided_by": decided, "stage1_prob": round(float(prob), 4),
-            "override_name": override, "stage2_json": s2j,
-            "mitigation_action": "SIMULATED_ALERT" if escalated else "ALLOW",
-            "latency_ms": round(2.0 + (18.0 if escalated else 0.0), 1),
-            "ground_truth_label": r.get("mitre_label"),
-            "evidence_flows": r.get("evidence_flows", []),
-            "serialized_text": r.get("serialized_text", ""),
-        })
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(events, indent=0))
     mal = sum(e["verdict"] == "MALICIOUS" for e in events)
     esc = sum(e["decided_by"] == "STAGE2" for e in events)
-    print(f"wrote {len(events)} events ({esc} escalated, {mal} malicious) -> {a.out}")
+    print(json.dumps({"events": len(events), "escalated": esc, "malicious": mal, "out": a.out}))
+
+
+def to_events(cascade: list[dict], win: dict[str, dict]) -> list[dict]:
+    """Convert cascade records (+ source windows for serialized_text/taxonomy) into dashboard
+    events, ordered by window start so the app's replay streams them in time order."""
+    events = []
+    for r in sorted(cascade, key=lambda r: r.get("start_ts", 0)):
+        w = win.get(r["window_id"], {})
+        tax = w.get("taxonomy", {})
+        stage2 = r.get("stage2")
+        escalated = r["decided_by"] == "stage2_llm"
+        verdict = r["final_verdict"]
+        events.append({
+            "alert_id": r["window_id"], "window_id": r["window_id"],
+            "detected_at_utc": _iso(r.get("start_ts")),
+            "window_start_utc": _iso(r.get("start_ts")),
+            "host_ip": r["host"], "n_flows": r.get("n_flows"),
+            "verdict": verdict,
+            "severity": r.get("severity") or ("HIGH" if verdict == "MALICIOUS" else "LOW"),
+            "attack_tier": r.get("attack_tier"),
+            "mitre_technique_id": r.get("final_mitre"),
+            "owasp_web": tax.get("owasp_web", []), "cve": tax.get("cve", []),
+            "decided_by": "STAGE2" if escalated else "STAGE1",
+            "stage1_prob": r.get("stage1_prob"), "override_name": r.get("stage1_override"),
+            "stage2_json": json.dumps(stage2) if stage2 else None,
+            "suricata_signatures": (r.get("suricata") or {}).get("signatures", {}),
+            "mitigation_action": "SIMULATED_ALERT" if verdict == "MALICIOUS" else
+                                 ("ESCALATED_PENDING" if verdict.startswith("ESCALATED") else "ALLOW"),
+            "latency_ms": round(_STAGE1_MS + (_STAGE2_MS if escalated else 0.0), 1),
+            "evidence_flows": r.get("evidence_flows", []),
+            "serialized_text": w.get("serialized_text", ""),
+        })
+    return events
 
 
 if __name__ == "__main__":
