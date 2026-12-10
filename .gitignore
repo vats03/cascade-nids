@@ -1,0 +1,13 @@
+data/
+models/
+reports/
+checkpoints/
+*.pcap
+*.pcapng
+*.log
+__pycache__/
+.venv/
+*.db
+*.db-wal
+*.db-shm
+.env
