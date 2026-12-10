@@ -1,15 +1,15 @@
-"""Build a TECHNIQUE-BALANCED CIC+UNSW SFT set. Majority-class collapse (P11) came from
-UNSW's malicious windows being ~65% Exploits (T1190); training then defaults to T1190. Here
-every MITRE technique is capped to the same count across both datasets, so no class
-dominates. UNSW eval windows are excluded (matched by serialized user text) for a
-leakage-free cross-dataset test.
+"""Build a technique-balanced CIC + UNSW SFT dataset.
+
+Caps malicious windows per MITRE ATT&CK technique across both datasets to avoid
+majority-class skew (such as UNSW T1190 dominance) and filters out UNSW eval
+windows by serialized user prompt.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import random
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
 
@@ -30,7 +30,7 @@ def build(cic: str, unsw: str, exclude: str, out: str,
     rng = random.Random(seed)
     excl = {_user(e) for e in _load(exclude)}
     cic_rows = _load(cic)
-    unsw_rows = [r for r in _load(unsw) if _user(r) not in excl]   # leakage-free
+    unsw_rows = [r for r in _load(unsw) if _user(r) not in excl]
 
     mal_by_tech: dict[str, list[dict]] = defaultdict(list)
     benign: list[dict] = []
@@ -57,8 +57,7 @@ def build(cic: str, unsw: str, exclude: str, out: str,
             f.write(json.dumps(r) + "\n")
     summary = {"out": out, "total": len(combined),
                "benign": min(len(benign), benign_total),
-               "malicious_by_technique": dict(sorted(per_tech.items(),
-                                                     key=lambda kv: -kv[1]))}
+               "malicious_by_technique": dict(sorted(per_tech.items(), key=lambda kv: -kv[1]))}
     print(json.dumps(summary))
     return summary
 
