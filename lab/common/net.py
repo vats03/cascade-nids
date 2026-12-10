@@ -1,6 +1,3 @@
-"""Shared network clients. Benign and malicious roles BOTH import this, so their
-TLS stack, header order and DNS behavior are byte-for-byte identical across classes.
-Do not give the implant its own HTTP/DNS code: that would reintroduce a fingerprint."""
 from __future__ import annotations
 
 import os
