@@ -353,3 +353,20 @@ Stage-1 probability (0.02, 0.006) and were escalated only by a heuristic overrid
 (high-DNS-entropy / periodic-beacon), then confirmed by the LLM, which is the two-stage design
 earning its keep: cheap gate for the bulk, LLM judgement on the suspicious tail. Offline mode
 (`--no-stage2`) runs Tiers 0-1 with no Tinker account; `--windows` skips Zeek.
+
+## P13: Measured latency per tier
+
+Wall-clock on a 10-core M-series Mac (`scripts/benchmark_latency.py`), labelled as measured,
+no live-tap or line-rate claim.
+
+| Tier | Latency | Notes |
+|---|---|---|
+| Tier 1 (LightGBM gate) | ~6.7 us/window amortised (150k windows/s batch); ~0.6 ms single-call | microsecond-class compute; single-call figure includes Python/pandas overhead |
+| Tier 0 (Suricata) | startup-dominated on tiny PCAPs (rule-load ~4-5 s fixed) | steady-state per-packet rate needs a large capture (not on disk); number not representative |
+| Tier 2 (LLM) | ~4.3 s/window | round-trip to the hosted Inkling model plus free-tier rate limiting |
+
+**The cascade's point, quantified.** The gate runs on every window in microseconds and
+clears 69%, so the 4.3 s LLM only runs on the escalated 31%. Mean per-window latency drops
+from 4.29 s (LLM on everything) to ~1.33 s (gate + LLM on the tail), ~3.2x. The end-to-end
+number is LLM-bound; a local or batched LLM would cut it further. The microsecond claim holds
+for the Tier-1 gate compute, which is where the bulk of traffic is decided.
