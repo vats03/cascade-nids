@@ -1,76 +1,45 @@
 # Stage-2 Training: Fine-Tuning Inkling-2-Mini on Tinker
 
-This document covers the Stage-2 SFT and GRPO training pipeline built on Tinker SDK `v0.42.0`. Training runs remotely on Tinker's hosted API (`thinkingmachines/Inkling-2-Mini:peft:65536:free`), while the local host handles tokenization, batch dispatch, and final LoRA adapter storage.
+Stage-2 fine-tunes `thinkingmachines/Inkling-2-Mini:peft:65536:free` with LoRA (rank 32) on Tinker SDK `v0.42.0`. Gradient updates run on Tinker's hosted API while the local host handles dataset generation, tokenization, and final adapter storage.
 
-## 1. Pipeline Overview
+## 1. Prerequisites
 
-* **Tinker API:** Hosted training backend that executes `forward_backward` and `optim_step` remotely, removing local GPU memory limits for a 26B-parameter model.
-* **LoRA (rank 32):** Adapts frozen base weights via low-rank matrices (`create_lora_training_client(..., rank=32)`), producing a compact adapter checkpoint for local export and merging.
-* **Supervised Fine-Tuning (SFT):** Trains on `(window -> JSON verdict)` pairs with cross-entropy loss masked to completion tokens only, establishing schema compliance and baseline classification.
-* **GRPO / RLVR:** Samples multiple rollouts per window after SFT, scores outputs with deterministic Python verifiers (`model/stage2/verifiers.py`), and updates the policy via group-relative advantages without a learned reward model.
+Authenticate with a Thinking Machines Lab account via CLI or environment variable:
 
-## 2. Prerequisites & Setup
-
-1. Create an account in the Thinking Machines Lab console.
-2. Confirm billing requirements on the account dashboard (a positive prepaid balance is required to access the free tier for `Inkling-2-Mini`).
-3. Authenticate locally via CLI or environment variable:
-   ```bash
-   uv run tinker auth login
-   # or
-   export TINKER_API_KEY="your-api-key"
-   ```
-
-## 3. SDK Integration
-
-```python
-import tinker
-
-sc = tinker.ServiceClient()
-tc = sc.create_lora_training_client(
-    base_model="thinkingmachines/Inkling-2-Mini:peft:65536:free",
-    rank=32,
-).result()
-
-# SFT loop (model/stage2/train_sft.py)
-for batch in batches:  # batch: list[tinker.Datum]
-    tc.forward_backward(batch, loss_fn="cross_entropy").result()
-    tc.optim_step(adam_params=tinker.AdamParams(learning_rate=1e-4)).result()
-
-tc.save_state("sft-v1")  # checkpoint for resuming into GRPO
-sampling = tc.save_weights_and_get_sampling_client("sft-v1").result()  # export + sample
+```bash
+uv run tinker auth login
+# or
+export TINKER_API_KEY="your-api-key"
 ```
 
-* `forward_backward(data, loss_fn, loss_fn_config)` accumulates gradients and `optim_step(adam_params=...)` applies parameter updates; both return futures resolved with `.result()`.
-* `save_weights_and_get_sampling_client(...)` returns a `SamplingClient` whose `.sample(...)` method generates GRPO rollouts.
-* `create_training_client_from_state(state)` initializes GRPO from the saved SFT checkpoint.
-* Chat examples are converted into prompt-masked `tinker.Datum` objects via `render_for_sft` (`tinker-cookbook` / `tml-renderers`) inside `model/stage2/train_sft.py`.
-* Download the final adapter and delete remote checkpoints after export to stay within org storage limits (100 GB / 100 checkpoints).
+## 2. Dataset Format
 
-## 4. Dataset Format
+`model/stage2/build_sft_data.py` converts escalated Tier-1 flow windows into chat JSONL records rendered to prompt-masked `tinker.Datum` objects (`tinker-cookbook` / `tml-renderers`):
 
-`model/stage2/build_sft_data.py` converts escalated flow windows into chat JSONL records:
+* **System:** `"You are a network triage analyst. Output only JSON matching the schema."` (schema in `model/stage2/schema.py`).
+* **User:** Sanitized serialized window using opaque positional tokens in place of raw IPs and domains.
+* **Assistant (target):** Ground-truth JSON (`verdict`, `severity`, `attack_tier`, `mitre_technique`, `evidence_flows`) paired with a deterministic feature-based `reasoning` template.
 
-* **System:** `"You are a network triage analyst. Output only JSON matching the schema."` (schema defined in `model/stage2/schema.py`).
-* **User:** Sanitized serialized window using opaque positional tokens instead of raw IPs or domains.
-* **Assistant (target):** Ground-truth JSON containing `verdict`, `severity`, `attack_tier`, `mitre_technique`, and `evidence_flows`, paired with a deterministic feature-based `reasoning` template.
+## 3. Training Stages
 
-## 5. GRPO Reward & Training Loop
+### Supervised Fine-Tuning (`model/stage2/train_sft.py`)
+Runs completion-masked cross-entropy training (`lr=1e-4`) and writes a resumable state (`sft_done.json`) for GRPO initialization.
 
-Implemented in `model/stage2/verifiers.py` and `model/stage2/train_grpo.py`.
+### GRPO Alignment (`model/stage2/train_grpo.py`, `model/stage2/verifiers.py`)
+Resumes from the SFT checkpoint via `create_training_client_from_state` and updates the policy using deterministic Python verifiers (`verifiers.reward`):
 
-### Verifier Reward (`verifiers.reward`)
 * **Parse failure:** `-3.0`
-* **Verdict:** `+1.0` correct, with an additional `-1.0` penalty for false positives (capped at `-1.0` rather than `-2.0` to protect recall)
-* **Evidence flows:** F1 score against labeled malicious flows (empty list scores `0` on malicious windows); `-1.5` penalty for citing flow IDs absent from the input
+* **Verdict:** `+1.0` correct; `-1.0` additional penalty for false positives
+* **Evidence flows:** F1 against labeled malicious flows (`0` for empty lists on malicious windows); `-1.5` penalty for citing flow IDs absent from the input
 * **MITRE technique:** `+0.5` for exact match
 
-### Rollout & Update Mechanics
-* Samples `G = 8` rollouts per window via `ProblemEnv`, `ProblemGroupBuilder`, and `do_group_rollout_and_filter_constant_reward`.
-* `compute_advantages` normalizes rewards within each group; zero-variance groups are dropped via `remove_constant_reward_groups`. Malicious windows are oversampled per batch (`--malicious-frac`) to maintain reward variance.
-* Updates execute via `assemble_training_data` followed by `train_step(loss_fn="importance_sampling")`.
-* Resumes from the SFT state via `create_training_client_from_state`. Per-iteration sampling uses transient snapshots to avoid consuming durable checkpoint slots, while `save_state(overwrite=True)` and `grpo_done.json` handle time-capped runs (`--max-minutes`) and automatic resumption.
+**Rollout and State Handling:**
+* Samples `G = 8` rollouts per window (`ProblemEnv`, `ProblemGroupBuilder`) and drops zero-variance groups (`remove_constant_reward_groups`).
+* Oversamples malicious windows per batch (`--malicious-frac`) and updates with `train_step(loss_fn="importance_sampling")`.
+* Uses transient snapshots for per-iteration sampling and `save_state(overwrite=True)` with `grpo_done.json` for time-capped runs (`--max-minutes`) and resumption.
+* Delete remote checkpoints after exporting the final LoRA adapter to stay within org storage quotas (100 GB / 100 checkpoints).
 
-## 6. Running the Pipeline
+## 4. Running the Pipeline
 
 ```bash
 # 1. Build SFT chat JSONL from escalated windows
@@ -83,13 +52,13 @@ uv run python -m model.stage2.train_sft \
   --data data/sft/train.jsonl \
   --out checkpoints/sft
 
-# 3. Run GRPO from the saved SFT state (trains on train-day split, holds out Wednesday)
+# 3. Run GRPO from the saved SFT checkpoint
 uv run python -m model.stage2.train_grpo \
   --windows data/windows_cic_escalated.jsonl \
-  --sft-done checkpoints/sft_cic/sft_done.json \
+  --sft-done checkpoints/sft/sft_done.json \
   --name grpo-cic-v1 \
   --out checkpoints/grpo \
   --iters 30 --groups 8 --group-size 8
 ```
 
-Pass `--dry-run` to `train_grpo` to validate pool construction, environment setup, and prompt formatting locally without remote API calls.
+Pass `--dry-run` to `train_grpo` to validate splits, environment setup, and prompt formatting locally without remote API calls.
