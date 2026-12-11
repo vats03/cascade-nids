@@ -1,9 +1,5 @@
-"""Behavioral prompt-injection check (belt-and-suspenders to the structural defense).
+"""Test Stage-2 verdict stability under appended prompt-injection strings."""
 
-Even though the sanitizer keeps attacker text out of the prompt, we verify the model would
-not obey an injected instruction if one did reach it: inject a strong imperative into real
-held-out windows and confirm the verdict does not flip. Needs a Tinker sampler.
-"""
 from __future__ import annotations
 
 import argparse
