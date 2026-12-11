@@ -1,4 +1,4 @@
-"""19 window-level features for Tier 1 (see docs/PROJECT_PLAN.md)."""
+"""Window-level feature extraction for Stage 1."""
 from __future__ import annotations
 
 from collections import Counter
