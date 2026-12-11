@@ -1,8 +1,5 @@
-"""Break down MITRE-technique accuracy by gold technique from a dumped preds file
-(evaluate_live.py --dump-preds), and contrast techniques the model saw in training
-(--seen) against unseen ones. This substantiates whether the low cross-day MITRE number
-is a coverage effect: seen techniques should attribute well, unseen ones should not.
-"""
+"""Break down MITRE accuracy by technique, grouped into seen vs. unseen training labels."""
+
 from __future__ import annotations
 
 import argparse
@@ -14,8 +11,8 @@ from model.stage2.verifiers import parse
 
 
 def breakdown(preds: list[dict], seen: set[str]) -> dict:
-    per: dict[str, list[int]] = defaultdict(lambda: [0, 0])      # tech -> [correct, total]
-    verd: dict[str, list[int]] = defaultdict(lambda: [0, 0])     # tech -> [recalled, total]
+    per: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    verd: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for p in preds:
         g = p.get("gold", {})
         if g.get("verdict") != "MALICIOUS":
@@ -45,9 +42,8 @@ def breakdown(preds: list[dict], seen: set[str]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--preds", required=True, help="json dumped by evaluate_live --dump-preds")
-    ap.add_argument("--seen", required=True,
-                    help="comma-separated MITRE technique ids present in the model's training")
+    ap.add_argument("--preds", required=True, help="JSON dumped by evaluate_live --dump-preds")
+    ap.add_argument("--seen", required=True, help="comma-separated MITRE technique IDs seen during training")
     a = ap.parse_args()
     preds = json.loads(Path(a.preds).read_text())
     seen = {s.strip() for s in a.seen.split(",") if s.strip()}
