@@ -1,24 +1,17 @@
-"""Replace identifying and attacker-controlled strings before modelling.
+"""Tokenize IPs and replace domain/SNI strings with structural descriptors."""
 
-Raw domains/SNI/User-Agents never reach either model: they become structural
-descriptors plus a per-window token. This also blocks prompt injection into
-the Stage-2 LLM.
-"""
 import ipaddress
 import math
 from collections import Counter
 
-# The descriptor echoes the TLD (last label) as a feature. An attacker controls the whole
-# SNI/DNS name, so the last label is an injection channel. We echo it only when it is a TLD
-# actually observed in the CIC-2017 / UNSW-NB15 / lab data (below); any other value becomes
-# "other". This is zero distribution shift for real traffic (every observed TLD is kept) and
-# closes the channel (attacker text -> "other"). Extend the set if new benign TLDs appear.
+# Allowlist of observed TLDs; unknown last labels map to "other" to prevent raw string echo.
 _KNOWN_TLDS = frozenset(
     "com net none ca arpa org local io jp tv ru uk de pl br cn in it fr ir ws mobi kr tw co "
     "me nl to pe id no mx by vn cc tr us se gov fi la ms edu ar biz at pt es gr ua au info im "
     "porn vc ro club bid st ma si fm hu iq cm gt th gg so bo il cz online pk link pr press za "
     "vg tn ba eu lv kz li ad mg click tech eg gl asia am my ch ke sa ag ly bz media do is xyz "
-    "aero md tc jo ph be dk solutions cx int gh sh nz sg comhttps".split())
+    "aero md tc jo ph be dk solutions cx int gh sh nz sg comhttps".split()
+)
 
 
 def shannon_entropy(s: str) -> float:
@@ -53,7 +46,7 @@ class WindowTokenizer:
         labels = name.split(".")
         first = labels[0] if labels else ""
         tld = labels[-1] if len(labels) > 1 else "none"
-        if tld not in _KNOWN_TLDS:          # attacker-controlled last label -> no raw echo
+        if tld not in _KNOWN_TLDS:
             tld = "other"
         return (
             f"{self.domain_map[name]}(labels={len(labels)},len={len(name)},"
@@ -61,5 +54,7 @@ class WindowTokenizer:
         )
 
     def forensics_map(self) -> dict:
-        return {"ip_token_map": {v: k for k, v in self.ip_map.items()},
-                "domain_token_map": {v: k for k, v in self.domain_map.items()}}
+        return {
+            "ip_token_map": {v: k for k, v in self.ip_map.items()},
+            "domain_token_map": {v: k for k, v in self.domain_map.items()},
+        }
