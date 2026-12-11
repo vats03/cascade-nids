@@ -1,10 +1,5 @@
-"""Ground-truth labelling.
+"""Flow- and window-level ground-truth labeling from run logs."""
 
-Flow is malicious if its (resp_h, resp_p, proto) and start time match a run-log entry
-(lab) or a labelled attack flow (public datasets) within TIME_TOLERANCE_S.
-Window is MALICIOUS if any of its flows is; its MITRE label is the majority technique
-of its malicious flows.
-"""
 from __future__ import annotations
 
 import json
@@ -16,7 +11,7 @@ TIME_TOLERANCE_S = 2.0
 
 
 def load_runlog(path: str | Path) -> list[dict]:
-    """Run-log lines: {ts_utc, dst_ip, dst_port, proto, state, mitre}."""
+    """Load run-log JSONL entries ({ts_utc, dst_ip, dst_port, proto, state, mitre, [src_ip]})."""
     p = Path(path)
     if not p.exists():
         return []
@@ -32,10 +27,7 @@ def load_runlog(path: str | Path) -> list[dict]:
 
 
 def label_flow(flow: dict, runlog: list[dict], tol: float = TIME_TOLERANCE_S) -> str | None:
-    """Return the MITRE technique if the flow matches a malicious action, else None.
-
-    Matches destination, port, proto and time, and also source IP when the run-log
-    records it, so benign traffic to a shared destination is not mislabelled."""
+    """Return the matched MITRE technique for a flow within tol seconds, or None."""
     for r in runlog:
         if r.get("src_ip") and flow["orig_h"] != r["src_ip"]:
             continue
