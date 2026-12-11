@@ -1,20 +1,16 @@
-"""Stage-2 evaluation metrics. Pure functions over (prediction, gold) pairs so they are
-testable without Tinker; the live sampling runner feeds them completions.
+"""Stage-2 evaluation metrics over (completion, gold) prediction dicts."""
 
-Metrics (positive class = MALICIOUS):
-- json_valid_rate: fraction of completions that parse into the schema.
-- verdict precision/recall/F1/accuracy: on parseable completions.
-- evidence_f1: mean F1 of cited vs. true malicious flows, over windows both sides call malicious.
-- mitre_accuracy: fraction of those windows whose cited MITRE id matches ground truth.
-- hallucination_rate: fraction of completions citing a flow index not present in the window.
-"""
 from __future__ import annotations
 
 from .verifiers import evidence_f1, parse
 
 
 def evaluate(preds: list[dict]) -> dict:
-    """preds: list of {completion:str, gold:{verdict,mitre_technique,evidence_flows}, n_flows:int}."""
+    """Compute schema validity, verdict, evidence F1, MITRE accuracy, and flow-hallucination metrics.
+
+    Each item in preds must contain: completion (str), gold ({verdict, mitre_technique,
+    evidence_flows}), and n_flows (int). Unparseable completions are counted as BENIGN.
+    """
     n = len(preds)
     valid = 0
     tp = fp = fn = tn = 0
@@ -27,7 +23,6 @@ def evaluate(preds: list[dict]) -> dict:
         gold = p["gold"]
         gold_mal = gold["verdict"] == "MALICIOUS"
         if v is None:
-            # Unparseable: cannot act. Count as a benign prediction for recall accounting.
             if gold_mal:
                 fn += 1
             else:
