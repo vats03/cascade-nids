@@ -1,17 +1,4 @@
-"""Tier-0 Suricata: run the signature engine offline on a PCAP, parse eve.json alerts,
-drop decoder noise, pull MITRE technique IDs from ET-Open rule metadata, and aggregate
-alerts onto the SAME per-internal-host 60 s tumbling windows the rest of the pipeline uses
-(pipeline/windowing.py). This is the first cascade tier: a deterministic signature check
-that runs before the Tier-1 tree and the Tier-2 LLM.
-
-Honest scope: signature IDS detects KNOWN threats. On the synthetic lab PCAPs it fires only
-decoder events (invalid-checksum noise from synthesised packets) and no ET threat rules, so
-Tier-0 contributes signal only on real malware traffic (e.g. CTU-13). The value it adds
-there is twofold: (1) a high-precision pre-filter/escalation signal, and (2) a deterministic
-MITRE technique cross-reference for known signatures, complementing the LLM, which must
-generalise to the unknown ones. Nothing here lets a signature override the learned stages;
-it is recorded as evidence.
-"""
+"""Run Suricata offline on a PCAP and aggregate alerts onto 60 s host windows."""
 from __future__ import annotations
 
 import argparse
@@ -24,13 +11,11 @@ import subprocess
 from pathlib import Path
 
 _TECH_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$")
-
-# Decoder / stream engine events (not threat signatures). Dropped by default.
 _DECODER_CATEGORIES = {"Generic Protocol Command Decode"}
 
 
 def default_rules() -> str | None:
-    """First existing ET-Open rules path across brew (macOS) and Linux layouts."""
+    """Return the first existing ET Open rules path across macOS and Linux layouts."""
     for p in ("/opt/homebrew/var/lib/suricata/rules/suricata.rules",
               "/usr/local/var/lib/suricata/rules/suricata.rules",
               "/var/lib/suricata/rules/suricata.rules"):
@@ -40,10 +25,9 @@ def default_rules() -> str | None:
 
 
 def run_suricata(pcap: str, out_dir: str, rules: str | None = None) -> Path:
-    """Run Suricata offline on `pcap`, writing logs to `out_dir`; return the eve.json path.
-    Raises if the suricata binary is absent (so callers fail loudly, not silently)."""
+    """Run Suricata offline on pcap, write logs to out_dir, and return the eve.json path."""
     if shutil.which("suricata") is None:
-        raise RuntimeError("suricata not found on PATH; install it (brew/apt) for Tier-0")
+        raise RuntimeError("suricata not found on PATH")
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     cmd = ["suricata", "-r", pcap, "-l", out_dir, "-k", "none"]
     rules = rules or default_rules()
@@ -57,9 +41,7 @@ def run_suricata(pcap: str, out_dir: str, rules: str | None = None) -> Path:
 
 
 def _mitre_techniques(metadata) -> list[str]:
-    """Pull MITRE technique ids from an alert's `metadata`. Suricata emits metadata either
-    as a dict of lists ({"mitre_technique_id": ["T1071"]}) or a flat list of "key value"
-    strings; handle both and keep only well-formed T-codes."""
+    """Extract unique MITRE technique IDs from a Suricata alert metadata dict or list."""
     found: list[str] = []
     if isinstance(metadata, dict):
         for key in ("mitre_technique_id", "mitre_technique"):
@@ -70,7 +52,6 @@ def _mitre_techniques(metadata) -> list[str]:
             m = re.match(r"\s*mitre_technique_id\s+(T\d{4}(?:\.\d{3})?)", str(item))
             if m:
                 found.append(m.group(1))
-    # de-dupe, preserve order, keep only valid codes
     seen, out = set(), []
     for t in found:
         if _TECH_RE.match(t) and t not in seen:
@@ -80,7 +61,7 @@ def _mitre_techniques(metadata) -> list[str]:
 
 
 def parse_alerts(eve_path: str, drop_noise: bool = True) -> list[dict]:
-    """Parse eve.json -> list of alert dicts. Decoder/stream noise dropped by default."""
+    """Parse alert records from eve.json, optionally filtering decoder/stream noise."""
     alerts = []
     for line in Path(eve_path).read_text().splitlines():
         if not line.strip():
@@ -110,7 +91,6 @@ def parse_alerts(eve_path: str, drop_noise: bool = True) -> list[dict]:
 
 
 def _epoch(ts: str) -> float:
-    """eve.json ISO8601 (with tz offset) -> UTC epoch seconds."""
     from datetime import datetime
     return datetime.fromisoformat(ts).timestamp()
 
@@ -127,8 +107,7 @@ def _internal_host(src: str, dest: str, nets) -> str | None:
 
 def windowize_alerts(alerts: list[dict], internal_cidrs: list[str],
                      window_s: int = 60) -> dict[tuple[str, int], dict]:
-    """Aggregate alerts onto (internal_host, window_start_ts) buckets matching windowing.py
-    (start_ts = bucket*window_s, bucket = int(ts // window_s))."""
+    """Aggregate alerts onto (internal_host, start_ts) buckets matching pipeline/windowing.py."""
     nets = [ipaddress.ip_network(c) for c in internal_cidrs]
     out: dict[tuple[str, int], dict] = {}
     for a in alerts:
@@ -139,8 +118,9 @@ def windowize_alerts(alerts: list[dict], internal_cidrs: list[str],
             continue
         start_ts = int(_epoch(a["ts"]) // window_s) * window_s
         agg = out.setdefault((host, start_ts), {
-            "n_alerts": 0, "max_severity": None, "signatures": {},
-            "categories": set(), "mitre_techniques": set()})
+            "n_alerts": 0, "max_severity": None,
+            "signatures": {}, "categories": set(), "mitre_techniques": set(),
+        })
         agg["n_alerts"] += 1
         sev = a.get("severity")
         if sev is not None:
@@ -149,7 +129,6 @@ def windowize_alerts(alerts: list[dict], internal_cidrs: list[str],
         if a.get("category"):
             agg["categories"].add(a["category"])
         agg["mitre_techniques"].update(a.get("mitre_techniques", []))
-    # make JSON-serialisable
     for agg in out.values():
         agg["categories"] = sorted(agg["categories"])
         agg["mitre_techniques"] = sorted(agg["mitre_techniques"])
@@ -158,8 +137,7 @@ def windowize_alerts(alerts: list[dict], internal_cidrs: list[str],
 
 
 def enrich_windows(windows: list[dict], alert_windows: dict[tuple[str, int], dict]) -> int:
-    """Attach a `suricata` field to each window record by (host, start_ts). Returns the
-    number of windows that got at least one alert. Windows with none get an empty summary."""
+    """Attach a suricata alert summary to each window by (host, start_ts); return count with alerts."""
     hit = 0
     for w in windows:
         key = (w.get("host"), int(w.get("start_ts", -1)))
@@ -176,10 +154,9 @@ def enrich_windows(windows: list[dict], alert_windows: dict[tuple[str, int], dic
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--pcap", required=True)
-    p.add_argument("--internal-net", action="append", required=True,
-                   help="internal CIDR(s); repeatable")
+    p.add_argument("--internal-net", action="append", required=True, help="internal CIDR(s); repeatable")
     p.add_argument("--out-dir", default=None, help="suricata log dir (temp if unset)")
-    p.add_argument("--rules", default=None, help="rules file (default: ET-Open if found)")
+    p.add_argument("--rules", default=None, help="rules file (default: ET Open if found)")
     p.add_argument("--windows", default=None, help="windows.jsonl to enrich by (host,start_ts)")
     p.add_argument("--enrich-out", default=None, help="write enriched windows here")
     p.add_argument("--summary-out", default=None, help="write per-window alert summary json")
@@ -192,8 +169,10 @@ def main() -> None:
     alerts = parse_alerts(str(eve), drop_noise=not a.keep_noise)
     aw = windowize_alerts(alerts, a.internal_net)
     n_tech = sorted({t for agg in aw.values() for t in agg["mitre_techniques"]})
-    print(json.dumps({"pcap": a.pcap, "alerts": len(alerts),
-                      "alert_windows": len(aw), "mitre_techniques": n_tech}))
+    print(json.dumps({
+        "pcap": a.pcap, "alerts": len(alerts), "alert_windows": len(aw),
+        "mitre_techniques": n_tech,
+    }))
     if a.summary_out:
         Path(a.summary_out).write_text(json.dumps(
             {f"{h}|{ts}": agg for (h, ts), agg in aw.items()}, indent=2))
