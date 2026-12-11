@@ -1,4 +1,5 @@
-"""Run Zeek offline on a PCAP and return parsed JSON logs."""
+"""Run Zeek offline on a PCAP and write JSON logs to out_dir."""
+
 import subprocess
 from pathlib import Path
 
