@@ -1,8 +1,4 @@
-"""Serialize a window into the compact flow-line text the Tier-2 LLM reads.
-
-Raw IPs and domains never appear: they are replaced with tokens/descriptors by the
-WindowTokenizer, which also closes the prompt-injection channel from attacker-controlled
-SNI/DNS strings."""
+"""Serialize a flow window into tokenized flow-line text for Stage-2 inference."""
 from __future__ import annotations
 
 from .sanitize import WindowTokenizer
