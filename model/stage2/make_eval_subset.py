@@ -1,5 +1,5 @@
-"""Build a balanced, technique-stratified eval subset from a chat JSONL (build_sft_data
-output). Used to evaluate MITRE attribution across techniques with a bounded sample."""
+"""Sample a technique-stratified eval subset from a chat JSONL file."""
+
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ from pathlib import Path
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="inp", required=True, help="chat jsonl (system,user,assistant)")
+    ap.add_argument("--in", dest="inp", required=True, help="chat JSONL (system, user, assistant)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-technique", type=int, default=30)
     ap.add_argument("--benign", type=int, default=30)
@@ -45,6 +45,7 @@ def main() -> None:
     def _k(r):
         g = json.loads(r["messages"][2]["content"])
         return g.get("mitre_technique") if g["verdict"] == "MALICIOUS" else "BENIGN"
+
     print(json.dumps({"size": len(sub), "by": dict(Counter(_k(r) for r in sub))}))
 
 
