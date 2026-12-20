@@ -148,6 +148,17 @@ Detection generalizes to the unseen attack (`0.984` recall), while MITRE attribu
 
 On synthetic lab PCAPs, Suricata emits only invalid-checksum decoder events (1,830 TCPv4 / 54 UDPv4) and 0 ET threat alerts (`alerts: 0` after filtering).
 
+On the **CIC-IDS2017 attack-day PCAPs** (real attack traffic), the same ET Open ruleset fires genuine commodity signatures:
+
+| Day (attack type) | ET Open alerts | Alert windows | Suricata MITRE tags |
+| --- | --- | --- | --- |
+| Tuesday (brute force) | 1,523 | 264 | T1102, T1205, T1567, T1614 |
+| Wednesday (DoS) | 1,450 | 262 | T1102, T1614 |
+| Thursday (web attacks / infiltration) | 25,551 | 331 | T1102, T1566, T1567, T1614 |
+| Friday (port scan / DDoS / botnet) | 1,538 | 234 | T1102, T1614 |
+
+Day-wide over the monitored `192.168.10.0/24` hosts (ET Open via `suricata-update`, `pipeline/suricata_runner`). Folded onto the 110 escalated demo windows (`demo/fold_suricata.py`), 3 overlap an ET-alert 60 s window: an `ET SCAN` MSSQL-port hit on a malicious Friday window (Tier-0 corroborating the cascade), plus `ET DNS .cc TLD` and `ET INFO OpenSSL Demo CA` on benign windows. The small overlap is expected — the demo windows are mostly LLM-escalated C2 / slow-DoS sessions that commodity ET signatures do not flag, so Tier-0 (known-threat signatures) and Tier-2 (behavioral LLM triage) are complementary rather than redundant.
+
 ---
 
 ## End-to-End Cascade

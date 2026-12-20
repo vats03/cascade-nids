@@ -8,7 +8,7 @@ import json
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-RC = Path(__file__).resolve().parent / "demo_events.json"
+SRC = pathlib.Path(__file__).resolve().parent / "demo_events.json"
 OUT = ROOT / "demo" / "data.json"
 
 # Public MITRE ATT&CK names/tactics (attack.mitre.org).
