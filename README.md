@@ -8,6 +8,8 @@ Calibrated LightGBM triage paired with a fine-tuned LLM (`Inkling-2-Mini`) for C
 
 Offline detection pipeline with a Streamlit replay dashboard. See [Limitations](#limitations) and [RESULTS.md](RESULTS.md).
 
+**Interactive demo:** [`demo/`](demo/) is a static, pre-recorded Detection Explorer — pick a MITRE technique or network session and see the real recorded Tier-0/1/2 cascade decision, LLM reasoning, and evidence flows. No server or model (deployable as a static Hugging Face Space or GitHub Pages).
+
 ## Architecture
 
 ```text
@@ -38,6 +40,7 @@ Stage 1 uses 19 flow-header features. Stage 2 reads serialized flow sequences wi
 | `model/cascade.py` | End-to-end runner: PCAP/windows -> all tiers -> per-window verdicts |
 | `scripts/` | Latency benchmark, evasion + leakage audit, LLM-vs-tree ablation, prompt-injection check |
 | `dashboard/` | Event builder, recorded demo feed (`demo_events.json`), SQLite schema, Streamlit replay app, health endpoint |
+| `demo/` | Static, pre-recorded Detection Explorer (HTML/JS + generated `data.json`) |
 | `tests/` | Unit tests (54) |
 | `docs/`, `RESULTS.md` | Architecture, setup, taxonomy, training guide, and evaluation results |
 
