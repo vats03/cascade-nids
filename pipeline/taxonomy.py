@@ -1,0 +1,134 @@
+"""Map dataset attack labels and MITRE ATT&CK technique IDs to security taxonomies."""
+from __future__ import annotations
+
+import re
+
+MITRE_NAMES = {
+    "T1071.001": "Application Layer Protocol: Web Protocols",
+    "T1071.004": "Application Layer Protocol: DNS",
+    "T1041": "Exfiltration Over C2 Channel",
+    "T1046": "Network Service Discovery",
+    "T1110": "Brute Force",
+    "T1498": "Network Denial of Service",
+    "T1499": "Endpoint Denial of Service",
+    "T1190": "Exploit Public-Facing Application",
+    "T1595": "Active Scanning",
+    "T1203": "Exploitation for Client Execution",
+}
+
+OWASP_WEB_2021 = {
+    "A01:2021": "Broken Access Control",
+    "A02:2021": "Cryptographic Failures",
+    "A03:2021": "Injection",
+    "A04:2021": "Insecure Design",
+    "A05:2021": "Security Misconfiguration",
+    "A06:2021": "Vulnerable and Outdated Components",
+    "A07:2021": "Identification and Authentication Failures",
+    "A08:2021": "Software and Data Integrity Failures",
+    "A09:2021": "Security Logging and Monitoring Failures",
+    "A10:2021": "Server-Side Request Forgery (SSRF)",
+}
+
+OWASP_LLM_2025 = {
+    "LLM01:2025": "Prompt Injection",
+    "LLM02:2025": "Sensitive Information Disclosure",
+    "LLM05:2025": "Improper Output Handling",
+}
+
+_TAX = {
+    # synthetic lab / C2
+    "c2_web":         {"mitre": ["T1071.001"], "owasp_web": None, "cve": []},
+    "c2_dns":         {"mitre": ["T1071.004"], "owasp_web": None, "cve": []},
+    "exfiltration":   {"mitre": ["T1041"],     "owasp_web": None, "cve": []},
+    "recon_scan":     {"mitre": ["T1595", "T1046"], "owasp_web": None, "cve": []},
+    "botnet":         {"mitre": ["T1071.001"], "owasp_web": None, "cve": []},
+    # brute force
+    "brute_force":    {"mitre": ["T1110"], "owasp_web": "A07:2021", "cve": []},
+    # DoS
+    "dos_network":    {"mitre": ["T1498"], "owasp_web": None, "cve": []},
+    "dos_endpoint":   {"mitre": ["T1499"], "owasp_web": None, "cve": []},
+    # web attacks
+    "web_sqli":       {"mitre": ["T1190"], "owasp_web": "A03:2021", "cve": []},
+    "web_xss":        {"mitre": ["T1190"], "owasp_web": "A03:2021", "cve": []},
+    "web_bruteforce": {"mitre": ["T1110"], "owasp_web": "A07:2021", "cve": []},
+    # exploits
+    "heartbleed":     {"mitre": ["T1190"], "owasp_web": "A06:2021", "cve": ["CVE-2014-0160"]},
+    "exploit":        {"mitre": ["T1190"], "owasp_web": None, "cve": []},
+    "infiltration":   {"mitre": ["T1190"], "owasp_web": None, "cve": []},
+    "benign":         {"mitre": [], "owasp_web": None, "cve": []},
+}
+
+_ALIASES = {
+    "benign": "benign",
+    "normal": "normal",
+    "background": "benign",
+    "ftp-patator": "brute_force",
+    "ssh-patator": "brute_force",
+    "ftp-bruteforce": "brute_force",
+    "ssh-bruteforce": "brute_force",
+    "dos hulk": "dos_network",
+    "dos goldeneye": "dos_network",
+    "dos slowloris": "dos_endpoint",
+    "dos slowhttptest": "dos_endpoint",
+    "ddos": "dos_network",
+    "ddos attack-hoic": "dos_network",
+    "ddos attacks-loic-http": "dos_network",
+    "dos": "dos_network",
+    "portscan": "recon_scan",
+    "reconnaissance": "recon_scan",
+    "analysis": "recon_scan",
+    "bot": "botnet",
+    "botnet": "botnet",
+    "c&c": "c2_web",
+    "heartbleed": "heartbleed",
+    "exploits": "exploit",
+    "backdoor": "exploit",
+    "backdoors": "exploit",
+    "shellcode": "exploit",
+    "worms": "exploit",
+    "generic": "exploit",
+    "fuzzers": "recon_scan",
+    "infiltration": "infiltration",
+    "infilteration": "infiltration",
+    "web attack – brute force": "web_bruteforce",
+    "web attack - brute force": "web_bruteforce",
+    "brute force -web": "web_bruteforce",
+    "web attack – xss": "web_xss",
+    "web attack - xss": "web_xss",
+    "brute force -xss": "web_xss",
+    "web attack – sql injection": "web_sqli",
+    "web attack - sql injection": "web_sqli",
+    "sql injection": "web_sqli",
+}
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(s).lower()).strip()
+
+
+_ALIASES_NORM = {_norm(k): v for k, v in _ALIASES.items()}
+
+
+def classify(label: str | None) -> dict:
+    """Map a dataset attack label or MITRE technique ID to its taxonomy entry."""
+    if not label:
+        return {"label": "BENIGN", **_TAX["benign"], "mitre_names": []}
+    s = str(label).strip()
+    if s.upper() in MITRE_NAMES:
+        mid = s.upper()
+        for key, tax in _TAX.items():
+            if mid in tax["mitre"]:
+                return {"label": key, **tax, "mitre_names": [MITRE_NAMES[m] for m in tax["mitre"]]}
+        return {"label": mid, "mitre": [mid], "owasp_web": None, "cve": [], "mitre_names": [MITRE_NAMES[mid]]}
+    key = _ALIASES_NORM.get(_norm(s))
+    if key in (None, "normal"):
+        tax = _TAX["benign"]
+        return {"label": "BENIGN" if key == "normal" else s, **tax, "mitre_names": []}
+    tax = _TAX[key]
+    return {"label": key, **tax, "mitre_names": [MITRE_NAMES[m] for m in tax["mitre"]]}
+
+
+def primary_mitre(label: str | None) -> str | None:
+    """Return the primary MITRE technique ID for a label, or None if benign."""
+    m = classify(label)["mitre"]
+    return m[0] if m else None

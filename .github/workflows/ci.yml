@@ -1,0 +1,63 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (SHA-256)
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout FETCH_HEAD
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - run: uv sync --frozen
+
+      - name: Run pytest and capture summary
+        id: pytest_run
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          uv run --with pytest --with streamlit pytest -q 2>&1 | tee pytest.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          SUMMARY=$(grep -E '[0-9]+ (passed|failed|error|skipped)' pytest.log | tail -n 1 | sed -E 's/ in [0-9.]+s$//')
+          [ -n "$SUMMARY" ] || SUMMARY=$([ "$EXIT_CODE" -eq 0 ] && echo "passing" || echo "failing")
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          echo "summary=$SUMMARY" >> "$GITHUB_OUTPUT"
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "color=brightgreen" >> "$GITHUB_OUTPUT"
+          else
+            echo "color=red" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$EXIT_CODE"
+
+      - name: Update test count badge Gist
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GIST_SECRET: ${{ secrets.GIST_SECRET }}
+          SUMMARY: ${{ steps.pytest_run.outputs.summary }}
+          COLOR: ${{ steps.pytest_run.outputs.color }}
+        run: |
+          echo "Captured SUMMARY='$SUMMARY' COLOR='$COLOR'"
+          MSG="${SUMMARY:-failing}"
+          COL="${COLOR:-red}"
+          PAYLOAD=$(MSG="$MSG" COL="$COL" python3 -c 'import json, os; print(json.dumps({"files": {"pytest.json": {"content": json.dumps({"schemaVersion": 1, "label": "tests", "message": os.environ["MSG"], "color": os.environ["COL"]})}}}))')
+          curl -sf -X PATCH \
+            -H "Authorization: Bearer $GIST_SECRET" \
+            -H "Accept: application/vnd.github+json" \
+            -d "$PAYLOAD" \
+            https://api.github.com/gists/770f57456cb2912708094ccd78344f04

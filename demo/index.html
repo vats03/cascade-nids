@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>cascade-nids: Interactive Detection Explorer</title>
+<meta name="description" content="Two-stage NIDS cascade (LightGBM gate + fine-tuned LLM) on CIC-IDS2017 flow metadata. Pick a session or MITRE technique to inspect Tier-0/1/2 decisions." />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+   <p class="pill">CIC-IDS2017 · two-stage cascade replay</p>
+    <h1>🛡️ cascade-nids <span class="sub">Interactive Detection Explorer</span></h1>
+    <p class="tagline">
+      A two-stage network intrusion detector: a calibrated <strong>LightGBM gate</strong> clears the
+      benign bulk in microseconds, and only escalated sessions reach a fine-tuned
+      <strong>LLM (Inkling-2-Mini)</strong> for verdict, MITRE attribution, and flow-level evidence.
+    </p>
+    <p class="replay-note" id="aboutNote"></p>
+  </div>
+</header>
+
+<section class="stats wrap" id="stats" aria-label="summary statistics"></section>
+<section class="wrap funnel" id="funnel" aria-label="cascade routing"></section>
+
+<main class="wrap layout">
+  <aside class="panel picker">
+    <h2>Pick an example</h2>
+
+    <div class="block">
+      <h3>Featured</h3>
+      <div id="featured" class="chips"></div>
+    </div>
+
+    <div class="block">
+      <h3>Filter by MITRE technique</h3>
+      <div id="techFilter" class="chips"></div>
+    </div>
+
+    <div class="block">
+      <h3>Sessions <span id="listCount" class="muted"></span></h3>
+      <input id="search" class="search" type="search" placeholder="search by id, host, verdict…" />
+      <ul id="sessionList" class="session-list"></ul>
+    </div>
+  </aside>
+
+  <section class="panel detail" id="detail" aria-live="polite">
+    <div class="empty" id="emptyState">
+      <p>Select a session on the left, or a featured example, to see the recorded cascade decision.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p id="footerNote"></p>
+   <p class="muted">Dataset: CIC-IDS2017 (Canadian Institute for Cybersecurity, UNB). Recorded cascade replay.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
