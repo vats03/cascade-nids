@@ -175,7 +175,7 @@ function renderDetail(s) {
   const arrow = `<div class="arrow" aria-hidden="true">→</div>`;
   const pipe = `
     <div class="pipe">
-      <div class="tier"><h4>Tier 0 · Suricata</h4>${t0}</div>${arrow}
+      <div class="tier ${sigs.length ? "flag" : ""}"><h4>Tier 0 · Suricata</h4>${t0}</div>${arrow}
       <div class="tier ${t1cls}"><h4>Tier 1 · LightGBM gate</h4>${t1}</div>${arrow}
       <div class="tier ${t2cls}"><h4>Tier 2 · LLM triage</h4>${t2}</div>
     </div>`;

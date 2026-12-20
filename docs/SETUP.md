@@ -68,6 +68,15 @@ On macOS hosts running enrichment outside the VM, install Suricata locally first
 
 `pipeline/suricata_runner.py` parses `eve.json`, filters `SURICATA ...` and decoder noise, extracts MITRE technique IDs from rule metadata, and attaches a `suricata` summary to each 60 s window by `(host, start_ts)`. Synthetic lab captures typically report `alerts: 0` because ET Open rules target known commodity signatures.
 
+For **real** signature detections, run the same ruleset against the CIC-IDS2017 PCAPs (real attack traffic: scans, DoS, brute force, web attacks, botnet). Write a per-window summary per day and fold them into the demo's Tier-0 panel:
+
+```bash
+uv run python -m pipeline.suricata_runner --pcap Tuesday.pcap \
+    --internal-net 192.168.10.0/24 --summary-out suri_tue.json
+# ... repeat per CIC day, then fold the real alerts in (no alert -> left empty):
+python3 demo/fold_suricata.py --summary suri_mon.json --summary suri_tue.json ...
+```
+
 ## 5. Replay Dashboard
 
 Build a dashboard feed from cascade output and launch Streamlit:
