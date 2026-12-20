@@ -1,0 +1,24 @@
+[project]
+name = "two-stage-ids"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "lightgbm",
+    "scikit-learn>=1.6",
+    "pandas",
+    "numpy",
+    "pyarrow",
+    "pydantic>=2",
+    "huggingface_hub",
+    "fastapi",
+    "uvicorn",
+    "streamlit",
+    "plotly",
+]
+
+[project.optional-dependencies]
+llm = ["tinker", "tinker-cookbook", "tml-renderers", "torch>=2.10"]
+dev = ["pytest", "ruff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

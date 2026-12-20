@@ -1,0 +1,114 @@
+name: agentic_lab
+
+networks:
+  lab_net:
+    internal: true
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: agentic_br0
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+x-client: &client          # shared build so benign and malicious are identical images
+  build: { context: ., dockerfile: Dockerfile }
+  platform: linux/arm64
+  environment:
+    RUN_ID: ${RUN_ID:-run_01}
+    SEED: ${SEED:-42}
+    # Hostnames for HTTPS (so TLS SNI appears); IPs for the raw DNS-server queries.
+    C2_HOST: attacker_c2
+    C2_DNS: 172.30.0.20
+    TARGET_HOST: target_env
+    TARGET_DNS: 172.30.0.10
+    BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
+
+services:
+  target_env:
+    <<: *client
+    command: python -m roles.target
+    networks: { lab_net: { ipv4_address: 172.30.0.10 } }
+
+  attacker_c2:
+    <<: *client
+    command: python -m roles.c2
+    networks: { lab_net: { ipv4_address: 172.30.0.20 } }
+
+  ext1:
+    <<: *client
+    command: python -m roles.websvc
+    environment: { PORT: "443" }
+    networks: { lab_net: { ipv4_address: 172.30.0.60 } }
+
+  ext2:
+    <<: *client
+    command: python -m roles.websvc
+    environment: { PORT: "443" }
+    networks: { lab_net: { ipv4_address: 172.30.0.61 } }
+
+  workstation:
+    <<: *client
+    command: python -m roles.workstation
+    depends_on: [target_env]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      TARGET_HOST: target_env
+      TARGET_DNS: 172.30.0.10
+      BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
+      DURATION_S: ${DURATION_S:-600}
+    networks: { lab_net: { ipv4_address: 172.30.0.40 } }
+
+  poller:
+    <<: *client
+    command: python -m roles.poller
+    depends_on: [target_env]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      TARGET_HOST: target_env
+      TARGET_DNS: 172.30.0.10
+      DURATION_S: ${DURATION_S:-600}
+      POLL_INTERVAL_S: ${POLL_INTERVAL_S:-20}
+    networks: { lab_net: { ipv4_address: 172.30.0.41 } }
+
+  implant:
+    <<: *client
+    command: python -m roles.implant
+    depends_on: [target_env, attacker_c2]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      C2_HOST: attacker_c2
+      C2_DNS: 172.30.0.20
+      TARGET_HOST: target_env
+      SELF_IP: 172.30.0.30
+      EVASION: ${EVASION:-none}
+      BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
+    volumes: ["../data/runlogs:/runlogs"]
+    networks: { lab_net: { ipv4_address: 172.30.0.30 } }
+
+  compromised:
+    <<: *client
+    command: python -m roles.compromised
+    depends_on: [target_env, attacker_c2]
+    environment:
+      RUN_ID: ${RUN_ID:-run_01}
+      SEED: ${SEED:-42}
+      C2_HOST: attacker_c2
+      C2_DNS: 172.30.0.20
+      TARGET_HOST: target_env
+      TARGET_DNS: 172.30.0.10
+      SELF_IP: 172.30.0.50
+      EVASION: ${EVASION:-slow}
+      BENIGN_DESTS: target_env:8000,ext1:443,ext2:443
+      DURATION_S: ${DURATION_S:-600}
+    volumes: ["../data/runlogs:/runlogs"]
+    networks: { lab_net: { ipv4_address: 172.30.0.50 } }
+
+  capture:
+    build: ./capture
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment: { IFACE: agentic_br0, RUN_ID: "${RUN_ID:-run_01}" }
+    volumes: ["../data/pcaps:/pcaps"]

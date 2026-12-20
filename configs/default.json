@@ -1,0 +1,41 @@
+{
+  "seed": 42,
+  "window_seconds": 60,
+  "max_flows_per_window": 40,
+  "splits": {
+    "train": [
+      "run_01",
+      "run_02",
+      "run_03"
+    ],
+    "calib": [
+      "run_04"
+    ],
+    "thresh": [
+      "run_05"
+    ],
+    "test": [
+      "run_06_heldout_variant"
+    ]
+  },
+  "lightgbm": {
+    "objective": "binary",
+    "max_depth": 6,
+    "num_leaves": 31,
+    "min_child_samples": 50,
+    "reg_lambda": 1.0,
+    "deterministic": true
+  },
+  "gate": {
+    "heuristics": {
+      "dns_max_entropy": 3.8,
+      "iat_cv_max": 0.2,
+      "min_beacon_flows": 4
+    },
+    "benign_clear_fraction": 0.85
+  },
+  "stage2": {
+    "base_model": "thinkingmachines/Inkling-2-Mini:peft:65536:free",
+    "lora_rank": 32
+  }
+}

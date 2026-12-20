@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (SHA-256)
+        run: |
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 origin "${{ github.sha }}"
+          git checkout FETCH_HEAD
+
+      - uses: astral-sh/setup-uv@v4
+
+      - run: uv sync --frozen
+
+      - name: Run pytest and capture summary
+        id: pytest_run
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          uv run --with pytest --with streamlit pytest -q | tee pytest.log
+          EXIT_CODE=${PIPESTATUS[0]}
+          SUMMARY=$(tail -n 1 pytest.log | sed -E 's/ in [0-9.]+s$//')
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+          echo "summary=$SUMMARY" >> "$GITHUB_OUTPUT"
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "color=brightgreen" >> "$GITHUB_OUTPUT"
+          else
+            echo "color=red" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$EXIT_CODE"
+
+      - name: Update test count badge Gist
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: schneegans/dynamic-badges-action@v1.7.0
+        with:
+          auth: ${{ secrets.GIST_SECRET }}
+          gistID: 770f57456cb2912708094ccd78344f04
+          filename: pytest.json
+          label: tests
+          message: ${{ steps.pytest_run.outputs.summary }}
+          color: ${{ steps.pytest_run.outputs.color }}
