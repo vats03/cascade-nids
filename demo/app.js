@@ -22,10 +22,12 @@ function init() {
   $("#aboutNote").textContent = DATA.about.note;
   $("#footerNote").textContent = DATA.about.sanitization;
   renderStats();
+  renderFunnel();
   renderFeatured();
   renderTechFilter();
   renderList();
   $("#search").addEventListener("input", (e) => { FILTER.q = e.target.value.trim().toLowerCase(); renderList(); });
+  if (DATA.featured && DATA.featured.length) select(DATA.featured[0].id); // land on an example, not an empty panel
 }
 
 function renderStats() {
@@ -41,6 +43,25 @@ function renderStats() {
   $("#stats").innerHTML = cards.map((c) =>
     `<div class="stat ${c.accent ? "accent" : ""}"><div class="num">${esc(c.num)}</div><div class="lbl">${esc(c.lbl)}</div></div>`
   ).join("");
+}
+
+function renderFunnel() {
+  const s = DATA.summary;
+  const cleared = s.cleared_stage1;
+  const mal = s.malicious;
+  const escBenign = Math.max(0, s.escalated_stage2 - mal); // escalated but LLM cleared
+  const seg = (n, cls, label) => `<div class="seg ${cls}" style="flex:${n}" title="${label}: ${n}"><span>${n}</span></div>`;
+  $("#funnel").innerHTML = `
+    <div class="funnel-bar">
+      ${seg(cleared, "g", "Cleared at Stage 1 (benign)")}
+      ${seg(escBenign, "t", "Escalated, LLM cleared")}
+      ${seg(mal, "r", "Escalated, LLM flagged malicious")}
+    </div>
+    <div class="funnel-legend">
+      <span><i class="sw g"></i>${cleared} cleared at the gate (microseconds)</span>
+      <span><i class="sw t"></i>${escBenign} escalated → benign</span>
+      <span><i class="sw r"></i>${mal} escalated → malicious</span>
+    </div>`;
 }
 
 function renderFeatured() {
@@ -146,10 +167,11 @@ function renderDetail(s) {
       <span class="host">analyst view: <b class="mono">${esc(s.host)}</b> · ${esc(s.time)} · ~${esc(s.latency_ms)} ms</span>
     </div>`;
 
+  const arrow = `<div class="arrow" aria-hidden="true">→</div>`;
   const pipe = `
     <div class="pipe">
-      <div class="tier"><h4>Tier 0 · Suricata</h4>${t0}</div>
-      <div class="tier ${t1cls}"><h4>Tier 1 · LightGBM gate</h4>${t1}</div>
+      <div class="tier"><h4>Tier 0 · Suricata</h4>${t0}</div>${arrow}
+      <div class="tier ${t1cls}"><h4>Tier 1 · LightGBM gate</h4>${t1}</div>${arrow}
       <div class="tier ${t2cls}"><h4>Tier 2 · LLM triage</h4>${t2}</div>
     </div>`;
 
