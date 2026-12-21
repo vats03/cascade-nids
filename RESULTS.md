@@ -79,7 +79,16 @@ Evaluated on `SFT (e3)` predictions over the 72 malicious Wednesday windows (`T1
 
 Detection generalizes to the unseen attack (`0.984` recall), while MITRE attribution requires the technique to be present in training data.
 
-*MITRE accuracy throughout is computed over detected (true-positive) malicious windows (`model/stage2/metrics.py`): it measures attribution quality given detection and does not penalize missed detections. Where verdict recall is below 1.0 (e.g. held-out UNSW at 0.764), the end-to-end attribution rate over all malicious windows is lower than the reported figure.*
+**End-to-end MITRE accuracy.** The MITRE accuracy reported elsewhere is *detected-only* (`model/stage2/metrics.py`, `mitre_accuracy`): "given a correct MALICIOUS verdict, is the technique right?" The *end-to-end* figure (`mitre_accuracy_overall`) instead counts every malicious window that carries a technique, so a missed detection is a miss and Generic / unlabeled windows are excluded:
+
+| Checkpoint | Verdict recall | MITRE (detected) | MITRE (end-to-end) |
+| --- | --- | --- | --- |
+| CIC Wed, SFT-e3 | 0.986 | 0.127 | 0.125 |
+| CIC Wed, CIC+UNSW balanced | 0.931 | 0.836 | 0.778 |
+| UNSW, SFT-e3 (CIC-only) | 0.955 | 0.210 | 0.047 |
+| UNSW, CIC+UNSW balanced | 0.764 | 0.500 | 0.494 |
+
+On CIC Wednesday the gap is small (high recall, no unlabeled windows). On UNSW the detected figure flatters CIC-only SFT-e3 (0.210 vs 0.047 end-to-end): most of its "hits" are correctly calling UNSW Generic windows `null`, not real attribution. Combined CIC+UNSW training is what lifts genuine UNSW attribution (0.047 to 0.494 end-to-end).
 
 ### GRPO / RLVR Comparison
 

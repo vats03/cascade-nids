@@ -15,8 +15,15 @@ SYSTEM = (
     "evidence_flows is the list of flow numbers that justify a MALICIOUS verdict."
 )
 
-_TIER = {"T1071.001": "MULTI_STAGE_C2", "T1071.004": "MULTI_STAGE_C2",
-         "T1041": "EXFIL", "T1595": "COMMODITY"}
+_TIER = {
+    "T1071.001": "MULTI_STAGE_C2",   # web C2
+    "T1071.004": "STEALTH_BEACON",   # DNS C2 / tunneling
+    "T1041": "EXFIL",
+    "T1133": "MULTI_STAGE_C2",       # external remote services (persistent access)
+    "T1595": "COMMODITY", "T1046": "COMMODITY", "T1110": "COMMODITY",
+    "T1498": "COMMODITY", "T1499": "COMMODITY", "T1190": "COMMODITY",
+    "T1203": "COMMODITY", "T1210": "COMMODITY",
+}
 _SEVERITY = {"T1041": "CRITICAL", "T1071.004": "HIGH", "T1071.001": "HIGH",
              "T1595": "MEDIUM"}
 
@@ -36,7 +43,7 @@ def _target(w: dict) -> dict:
         f"{int(f['unique_dst_ips'])} destinations. Technique {mitre}."
     )
     return {"verdict": "MALICIOUS", "severity": _SEVERITY.get(mitre, "HIGH"),
-            "attack_tier": _TIER.get(mitre, "MULTI_STAGE_C2"),
+            "attack_tier": _TIER.get(mitre, "COMMODITY"),
             "mitre_technique": mitre, "evidence_flows": ev, "reasoning": reasoning}
 
 

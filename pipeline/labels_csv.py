@@ -5,7 +5,7 @@ Joins on an unordered 5-tuple (IP/port pairs, protocol).
 from __future__ import annotations
 
 import csv
-from datetime import datetime
+from datetime import datetime, timezone
 
 _PROTO = {"6": "tcp", "17": "udp", "1": "icmp", "tcp": "tcp", "udp": "udp", "icmp": "icmp"}
 _BENIGN = {"benign", "normal", "", "0"}
@@ -37,7 +37,10 @@ def _ts(s: str) -> float:
         pass
     for fmt in _TS_FORMATS:
         try:
-            return datetime.strptime(s, fmt).timestamp()
+            # Treat naive CSV timestamps as UTC so the value is machine-independent.
+            # The label join is by 5-tuple with time-gating off by default (see label_flow_csv),
+            # so this changes only which candidate wins a same-5-tuple tie, not which rows match.
+            return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc).timestamp()
         except ValueError:
             continue
     return 0.0

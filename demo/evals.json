@@ -198,7 +198,7 @@
           ]
         }
       ],
-      "note": "*UNSW-NB15 maps all DoS flows to T1499, so CIC's 9 volumetric-DoS (T1498) windows get attributed as T1499. An unbalanced 2-epoch CIC+UNSW run collapsed to UNSW's majority class (T1190); per-technique capping resolved it. UNSW lacks DNS query and TLS SNI fields, leaving those features zeroed."
+      "note": "*UNSW-NB15 maps all DoS flows to T1499, so CIC's 9 volumetric-DoS (T1498) windows get attributed as T1499. An unbalanced 2-epoch CIC+UNSW run collapsed to UNSW's majority class (T1190); per-technique capping resolved it. UNSW lacks DNS query and TLS SNI fields, leaving those features zeroed. End-to-end MITRE accuracy (counting missed detections, excluding Generic) tells the cross-dataset story most clearly: CIC-only SFT-e3 scores just 0.047 on UNSW, while combined CIC+UNSW training reaches 0.494."
     },
     {
       "id": "tier0",
