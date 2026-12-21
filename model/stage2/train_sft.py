@@ -69,12 +69,23 @@ def train(args) -> None:
     start = time.monotonic()
     sampler_path = None
     for epoch in range(args.start_epoch, args.epochs):
-        random.Random(args.seed + epoch).shuffle(data)
-        for i in range(0, len(data), args.batch_size):
+        random.Random(args.seed + epoch).shuffle(data)  # deterministic: resume reproduces the order
+        steps = list(range(0, len(data), args.batch_size))
+        resume_step = args.start_step if epoch == args.start_epoch else 0
+        for si, i in enumerate(steps):
+            if si < resume_step:
+                continue
             tc.forward_backward(data[i:i + args.batch_size], loss_fn="cross_entropy").result()
             tc.optim_step(adam_params=tinker.AdamParams(learning_rate=args.lr)).result()
+            if args.save_every and (si + 1) % args.save_every == 0 and si + 1 < len(steps):
+                st = _sampler_path(tc.save_state(args.name, ttl_seconds=args.ttl, overwrite=True).result())
+                (Path(args.out) / "sft_done.json").write_text(json.dumps({
+                    "name": args.name, "examples": len(data), "epoch": epoch,
+                    "step_done": si + 1, "steps_total": len(steps), "state_path": st,
+                    "sampler_path": None, "complete": False}))
+                print(f"  mid-epoch checkpoint: epoch {epoch} step {si + 1}/{len(steps)} state={st}", flush=True)
         state_path, sampler_path = _save(tc, epoch + 1, done=(epoch + 1 == args.epochs))
-        print(f"epoch {epoch + 1}/{args.epochs} complete; sampler_path={sampler_path}")
+        print(f"epoch {epoch + 1}/{args.epochs} complete; sampler_path={sampler_path}", flush=True)
         if (time.monotonic() - start) / 60.0 >= args.max_minutes and epoch + 1 < args.epochs:
             print(f"time limit {args.max_minutes}m reached after epoch {epoch + 1}; "
                   f"resume with --resume-from {state_path} --start-epoch {epoch + 1}")
@@ -96,6 +107,8 @@ def main() -> None:
     p.add_argument("--ttl", type=int, default=604800, help="checkpoint TTL in seconds")
     p.add_argument("--resume-from", default=None, help="checkpoint state path to resume from")
     p.add_argument("--start-epoch", type=int, default=0, help="starting epoch index")
+    p.add_argument("--start-step", type=int, default=0, help="step within start-epoch to resume from")
+    p.add_argument("--save-every", type=int, default=0, help="save resumable state every N steps (0 = epoch end only)")
     p.add_argument("--max-minutes", type=float, default=95.0, help="stop and checkpoint after N minutes")
     p.add_argument("--dry-run", action="store_true", help="build Datums only without Tinker calls")
     train(p.parse_args())
