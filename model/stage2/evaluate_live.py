@@ -47,7 +47,8 @@ def main() -> None:
     ap.add_argument("--sampler-path", default=None, help="fine-tuned sampler checkpoint path")
     ap.add_argument("--out", default="reports/stage2_eval.json")
     ap.add_argument("--temperature", type=float, default=0.0)
-    ap.add_argument("--max-tokens", type=int, default=300)
+    ap.add_argument("--max-tokens", type=int, default=700,
+                    help="match cascade; smaller budgets truncate base-model JSON at high effort")
     ap.add_argument("--effort", type=float, default=0.9, help="reasoning effort for prompt rendering")
     ap.add_argument("--few-shot", type=int, default=0, help="prepend N balanced example pairs")
     ap.add_argument("--shots-file", default=None, help="JSONL file to draw few-shot examples from")
@@ -78,7 +79,8 @@ def main() -> None:
         mal = [s for s in srows if s.get("label") == "MALICIOUS"]
         ben = [s for s in srows if s.get("label") == "BENIGN"]
         inter = []
-        for i in range(a.few_shot):
+        usable = min(a.few_shot, 2 * min(len(mal), len(ben)))  # avoid IndexError on a short shots-file
+        for i in range(usable):
             inter.append((mal if i % 2 == 0 else ben)[i // 2])
         shots = inter
         tag += f" +{len(shots)}-shot"

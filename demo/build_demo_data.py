@@ -88,11 +88,11 @@ def main() -> None:
     }
 
     featured = [
-        {"id": "win_4e57dc09bcbd", "label": "C2 · gate near-miss", "note": "Stage-1 nearly cleared it (p=0.006) but it was escalated; the LLM caught a web-C2 beacon on flows 3-6."},
-        {"id": "win_6d238f608236", "label": "C2 · high-confidence", "note": "High-confidence web C2 (T1071.001)."},
-        {"id": "win_2f3afe36d0c9", "label": "Slowloris DoS", "note": "Slowloris / endpoint DoS (T1499), all 40 flows malicious."},
+        {"id": "win_6d238f608236", "label": "C2 · high-confidence", "note": "High-confidence web C2 on the Friday botnet day (T1071.001), gate p=1.00."},
+        {"id": "win_2f3afe36d0c9", "label": "Slowloris DoS", "note": "Slowloris / endpoint DoS (T1499) on the Wednesday DoS day; all 40 flows malicious."},
+        {"id": "win_eec6b7cd2dfa", "label": "Brute force", "note": "Credential brute force (T1110) on the Tuesday brute-force day, 40/40 flows."},
         {"id": "win_36264b06bc6f", "label": "Port scan", "note": "Active scanning / recon (T1595)."},
-        {"id": "win_eec6b7cd2dfa", "label": "Brute force", "note": "Credential brute force (T1110), 40/40 flows."},
+        {"id": "win_4e57dc09bcbd", "label": "Debatable flag", "note": "A hard case: Stage-1 nearly cleared this (p=0.006); the LLM flagged flows 3-6 as web C2 (T1071.001), but they are failed TCP:443 attempts (STATE=S0, 0 bytes) consistent with SYN retransmits, on a day with no C2 ground truth. A likely false positive, shown for analyst review rather than as a catch."},
     ]
     ids = {s["id"] for s in sessions}
     featured = [f for f in featured if f["id"] in ids]

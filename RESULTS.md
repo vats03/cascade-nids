@@ -66,6 +66,8 @@ Top features: `byte_ratio` and `unique_dst_ips`. Every malicious window contacts
 
 *\*4-shot MITRE accuracy is 1 of 4 valid malicious predictions (19% valid JSON overall).*
 
+*The base-model JSON validity (0.00 / 0.19) is partly an evaluation-setup artifact: `model/stage2/evaluate_live.py` rendered base prompts at `--effort 0.9` with `--max-tokens 300`, so a reasoning base model can exhaust its token budget before emitting JSON, and `verifiers.parse` required strict JSON. The default is now `--max-tokens 700` and the parser tolerates code-fenced JSON, so the base figure is a lower bound rather than the model's ceiling. Fine-tuning still provides the decisive lift (JSON validity to 1.00, Verdict F1 to 0.99).*
+
 ### MITRE Seen vs. Unseen Breakdown (`model/stage2/mitre_breakdown.py`)
 
 Evaluated on `SFT (e3)` predictions over the 72 malicious Wednesday windows (`T1498` appears as Friday DDoS in training; `T1499` does not appear in Fri/Mon/Thu/Tue training):
@@ -76,6 +78,8 @@ Evaluated on `SFT (e3)` predictions over the 72 malicious Wednesday windows (`T1
 | T1499 (slowloris) | No | 0.000 | 0.984 | 63 |
 
 Detection generalizes to the unseen attack (`0.984` recall), while MITRE attribution requires the technique to be present in training data.
+
+*MITRE accuracy throughout is computed over detected (true-positive) malicious windows (`model/stage2/metrics.py`): it measures attribution quality given detection and does not penalize missed detections. Where verdict recall is below 1.0 (e.g. held-out UNSW at 0.764), the end-to-end attribution rate over all malicious windows is lower than the reported figure.*
 
 ### GRPO / RLVR Comparison
 

@@ -48,6 +48,8 @@ def make_batches(
     rng = random.Random(seed)
     mal = [w for w in pool if w["label"] == "MALICIOUS"]
     ben = [w for w in pool if w["label"] != "MALICIOUS"]
+    if not mal or not ben:
+        raise SystemExit("make_batches needs both MALICIOUS and non-malicious windows in the pool")
     n_mal = min(len(mal), max(1, round(groups_per_batch * malicious_frac)))
     n_ben = max(0, groups_per_batch - n_mal)
     batches = []

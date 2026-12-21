@@ -8,9 +8,21 @@ from .schema import Verdict
 PARSE_FAIL_REWARD = -3.0
 
 
+def _strip_fences(s: str) -> str:
+    """Drop a leading ```json / trailing ``` fence that some base models wrap JSON in."""
+    s = s.strip()
+    if s.startswith("```"):
+        s = s[3:]
+        if s[:4].lower() == "json":
+            s = s[4:]
+        if s.endswith("```"):
+            s = s[:-3]
+    return s.strip()
+
+
 def parse(completion: str) -> Verdict | None:
     try:
-        return Verdict.model_validate(json.loads(completion))
+        return Verdict.model_validate(json.loads(_strip_fences(completion)))
     except (json.JSONDecodeError, ValidationError, TypeError, ValueError):
         return None
 
@@ -40,6 +52,8 @@ def reward(completion: str, gold_verdict: str, gold_mitre: str | None,
     r = 1.0 if v.verdict == gold_verdict else -1.0
     if v.verdict == "MALICIOUS" and gold_verdict == "BENIGN":
         r -= 1.0
+    if v.verdict == "BENIGN" and v.mitre_technique is not None:
+        r -= 0.5  # a BENIGN verdict should not carry a MITRE technique
     if not cited_flows_exist(v.evidence_flows, n_flows):
         r -= 1.5
     if gold_verdict == "MALICIOUS":

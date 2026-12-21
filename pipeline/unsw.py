@@ -142,7 +142,7 @@ def build(
             "label": label,
             "mitre": mitre,
             "mitre_label": mitre_label,
-            "taxonomy": {"mitre": [mitre] if mitre else [], "owasp_web": [], "cve": []},
+            "taxonomy": {"mitre": [mitre] if mitre else [], "owasp_web": None, "cve": []},
             "evidence_flows": evidence,
             "features": compute_features(w["flows"]),
             "serialized_text": text,

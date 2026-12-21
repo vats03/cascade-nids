@@ -33,7 +33,9 @@ def run_suricata(pcap: str, out_dir: str, rules: str | None = None) -> Path:
     rules = rules or default_rules()
     if rules:
         cmd += ["-S", rules]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"suricata failed (exit {proc.returncode}): {(proc.stderr or '').strip()[-500:]}")
     eve = Path(out_dir) / "eve.json"
     if not eve.exists():
         raise RuntimeError(f"suricata produced no eve.json in {out_dir}")
@@ -163,26 +165,28 @@ def main() -> None:
     p.add_argument("--keep-noise", action="store_true", help="keep decoder/stream events")
     a = p.parse_args()
 
+    import contextlib
     import tempfile
-    out_dir = a.out_dir or tempfile.mkdtemp(prefix="suri_")
-    eve = run_suricata(a.pcap, out_dir, a.rules)
-    alerts = parse_alerts(str(eve), drop_noise=not a.keep_noise)
-    aw = windowize_alerts(alerts, a.internal_net)
-    n_tech = sorted({t for agg in aw.values() for t in agg["mitre_techniques"]})
-    print(json.dumps({
-        "pcap": a.pcap, "alerts": len(alerts), "alert_windows": len(aw),
-        "mitre_techniques": n_tech,
-    }))
-    if a.summary_out:
-        Path(a.summary_out).write_text(json.dumps(
-            {f"{h}|{ts}": agg for (h, ts), agg in aw.items()}, indent=2))
-    if a.windows and a.enrich_out:
-        windows = [json.loads(l) for l in Path(a.windows).read_text().splitlines() if l.strip()]
-        hit = enrich_windows(windows, aw)
-        with open(a.enrich_out, "w") as fh:
-            for w in windows:
-                fh.write(json.dumps(w) + "\n")
-        print(json.dumps({"enriched_windows": len(windows), "with_alerts": hit}))
+    with contextlib.ExitStack() as stack:
+        out_dir = a.out_dir or stack.enter_context(tempfile.TemporaryDirectory(prefix="suri_"))
+        eve = run_suricata(a.pcap, out_dir, a.rules)
+        alerts = parse_alerts(str(eve), drop_noise=not a.keep_noise)
+        aw = windowize_alerts(alerts, a.internal_net)
+        n_tech = sorted({t for agg in aw.values() for t in agg["mitre_techniques"]})
+        print(json.dumps({
+            "pcap": a.pcap, "alerts": len(alerts), "alert_windows": len(aw),
+            "mitre_techniques": n_tech,
+        }))
+        if a.summary_out:
+            Path(a.summary_out).write_text(json.dumps(
+                {f"{h}|{ts}": agg for (h, ts), agg in aw.items()}, indent=2))
+        if a.windows and a.enrich_out:
+            windows = [json.loads(l) for l in Path(a.windows).read_text().splitlines() if l.strip()]
+            hit = enrich_windows(windows, aw)
+            with open(a.enrich_out, "w") as fh:
+                for w in windows:
+                    fh.write(json.dumps(w) + "\n")
+            print(json.dumps({"enriched_windows": len(windows), "with_alerts": hit}))
 
 
 if __name__ == "__main__":

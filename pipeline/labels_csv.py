@@ -43,8 +43,15 @@ def _ts(s: str) -> float:
     return 0.0
 
 
+def _port(x) -> int:
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _key(ip1, p1, ip2, p2, proto) -> tuple:
-    a, b = sorted([(str(ip1), int(p1 or 0)), (str(ip2), int(p2 or 0))])
+    a, b = sorted([(str(ip1), _port(p1)), (str(ip2), _port(p2))])
     return (a, b, _PROTO.get(str(proto).strip().lower(), str(proto)))
 
 

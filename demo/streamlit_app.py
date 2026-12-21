@@ -28,4 +28,4 @@ html = html.replace('<link rel="stylesheet" href="style.css" />', f"<style>{css}
 inline = f"<script>window.__DEMO_DATA__ = {data};</script>\n<script>{js}</script>"
 html = html.replace('<script src="app.js"></script>', inline)
 
-components.html(html, height=1500, scrolling=True)
+components.html(html, height=2000, scrolling=True)

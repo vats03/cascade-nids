@@ -69,7 +69,7 @@
           ]
         }
       ],
-      "note": "*4-shot MITRE and evidence are over 1 of 4 valid malicious predictions (19% valid JSON overall). Fine-tuning takes JSON validity 0.00 to 1.00 and Verdict F1 0.00 to 0.99."
+      "note": "*4-shot MITRE and evidence are over 1 of 4 valid malicious predictions (19% valid JSON overall). The base-model 0.00/0.19 JSON validity is partly an eval-setup artifact (high reasoning effort, a small token budget, and a strict parser, all since fixed), so read it as a lower bound. Fine-tuning gives the decisive lift: JSON validity to 1.00, Verdict F1 to 0.99."
     },
     {
       "id": "mitre-seen",
