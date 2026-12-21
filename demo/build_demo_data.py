@@ -9,6 +9,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = pathlib.Path(__file__).resolve().parent / "demo_events.json"
+EVALS = pathlib.Path(__file__).resolve().parent / "evals.json"
 OUT = ROOT / "demo" / "data.json"
 
 # Public MITRE ATT&CK names/tactics (attack.mitre.org).
@@ -37,6 +38,13 @@ def tech_obj(tid):
     return {"id": tid, "name": name, "tactic": tactic, "url": url}
 
 
+def _as_list(v):
+    """Normalize a field that may be a str, list, or None into a list[str]."""
+    if v is None:
+        return []
+    return [v] if isinstance(v, str) else list(v)
+
+
 def main() -> None:
     ev = json.loads(SRC.read_text())
     sessions = []
@@ -61,7 +69,7 @@ def main() -> None:
             "mitigation": e["mitigation_action"],
             "latency_ms": e["latency_ms"],
             "evidence_flows": e["evidence_flows"] or [],
-            "owasp": e["owasp_web"] or [], "cve": e["cve"] or [],
+            "owasp": _as_list(e["owasp_web"]), "cve": _as_list(e["cve"]),
             "window_text": e["serialized_text"],
         })
 
@@ -99,8 +107,17 @@ def main() -> None:
     data = {"about": about, "summary": summary,
             "techniques": {k: tech_obj(k) for k in by_tech},
             "featured": featured, "sessions": sessions}
+
+    # Aggregate evaluation tables for the Results dashboard tab. The numbers in
+    # evals.json mirror RESULTS.md and reports/*.json (logged held-out runs); this
+    # step only carries them into data.json so the static app and the Streamlit
+    # wrapper (which inlines data.json) both ship them.
+    if EVALS.exists():
+        data["evals"] = json.loads(EVALS.read_text())
+
     OUT.write_text(json.dumps(data, separators=(",", ":")))
-    print(f"wrote {OUT} ({OUT.stat().st_size} bytes) from {len(sessions)} sessions")
+    print(f"wrote {OUT} ({OUT.stat().st_size} bytes) from {len(sessions)} sessions"
+          + (" (+evals)" if EVALS.exists() else ""))
 
 
 if __name__ == "__main__":

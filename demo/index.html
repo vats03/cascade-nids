@@ -21,6 +21,12 @@
   </div>
 </header>
 
+<nav class="tabs wrap" role="tablist" aria-label="views">
+  <button class="tab active" id="tab-explorer" role="tab" aria-selected="true" data-view="explorer">Detection Explorer</button>
+  <button class="tab" id="tab-results" role="tab" aria-selected="false" data-view="results">Results &amp; Evaluations</button>
+</nav>
+
+<div id="view-explorer" class="view">
 <section class="stats wrap" id="stats" aria-label="summary statistics"></section>
 <section class="wrap funnel" id="funnel" aria-label="cascade routing"></section>
 
@@ -51,6 +57,11 @@
     </div>
   </section>
 </main>
+</div>
+
+<div id="view-results" class="view" hidden>
+  <section class="wrap results" id="results" aria-label="evaluation results"></section>
+</div>
 
 <footer class="site-footer">
   <div class="wrap">

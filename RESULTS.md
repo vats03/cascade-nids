@@ -1,6 +1,6 @@
 # Results
 
-All metrics are from logged runs on held-out splits.
+All metrics are from logged runs. Tier 1 = Stage 1 (the LightGBM gate); Tier 2 = Stage 2 (the LLM). The split used is named per section.
 
 ## Tier 1 (LightGBM)
 
@@ -42,8 +42,8 @@ Top features: `byte_ratio` and `unique_dst_ips`. Every malicious window contacts
 | PR-AUC | 0.65 | 0.10 |
 | Recall @ 1% FPR | 0.28 | 0.00 |
 | Gate miss rate | 2.2% | 11.1% |
-| Benign cleared by Stage 1 | 68% | 62% |
-| Escalated to Stage 2 | 34% | 38% |
+| Benign cleared by Stage 1 (% of benign windows) | 68% | 62% |
+| Escalated to Stage 2 (% of all windows) | 34% | 38% |
 
 ---
 
@@ -119,8 +119,8 @@ Detection generalizes to the unseen attack (`0.984` recall), while MITRE attribu
 | MITRE accuracy | 0.21 | 0.41 | 0.50 |
 | Evidence F1 | 0.774 | 0.923 | 0.920 |
 | Verdict precision | 0.808 | 0.989 | 1.000 |
-| Verdict recall | 0.955 | 0.855 | - |
-| Benign tn / fp | 0 / 25 | 24 / 1 | - |
+| Verdict recall | 0.955 | 0.855 | 0.764 |
+| Benign tn / fp | 0 / 25 | 24 / 1 | 25 / 0 |
 
 ### Held-Out CIC-IDS2017 Wednesday (100 windows)
 
@@ -131,11 +131,12 @@ Detection generalizes to the unseen attack (`0.984` recall), while MITRE attribu
 | T1498 DoS Hulk accuracy | 1.000 | 0.333 | 0.00* |
 | Evidence F1 | 0.888 | 0.973 | 0.96 |
 | Verdict F1 | 0.986 | 0.965 | 0.91 |
-| Hallucination rate | 0.00 | - | 0.00 |
+| Hallucination rate | 0.00 | 0.00 | 0.00 |
 
 *\*UNSW-NB15 maps all DoS flows to `T1499`; CIC's 9 volumetric-DoS (`T1498`) windows are attributed as `T1499`.*
 
 **Notes and data constraints:**
+- The class-balanced checkpoint trades recall for precision on held-out UNSW: verdict precision rises to 1.000 (0 false positives on the 25 benign windows) while verdict recall falls to 0.764 (26 of 110 malicious windows missed).
 - Training an unbalanced 2-epoch CIC+UNSW run collapsed predictions to UNSW's majority class (`T1190`, ~65% of UNSW malicious windows); per-technique capping resolved this.
 - UNSW's three techniques not in CIC-IDS2017 (`T1133`, `T1203`, `T1210`) appear in only 3, 6, and 1 windows respectively in `UNSW-NB15_1` after 60 s windowing.
 - UNSW-NB15 lacks DNS query and TLS SNI fields and uses different connection-state codes than Zeek, leaving those features zeroed or misaligned.
@@ -148,16 +149,17 @@ Detection generalizes to the unseen attack (`0.984` recall), while MITRE attribu
 
 On synthetic lab PCAPs, Suricata emits only invalid-checksum decoder events (1,830 TCPv4 / 54 UDPv4) and 0 ET threat alerts (`alerts: 0` after filtering).
 
-On the **CIC-IDS2017 attack-day PCAPs** (real attack traffic), the same ET Open ruleset fires genuine commodity signatures:
+On the **CIC-IDS2017 day PCAPs**, the same ET Open ruleset fires commodity signatures (Monday is the all-benign baseline day):
 
 | Day (attack type) | ET Open alerts | Alert windows | Suricata MITRE tags |
 | --- | --- | --- | --- |
+| Monday (all benign, baseline) | 8,279 | 538 | T1205, T1567, T1614 |
 | Tuesday (brute force) | 1,523 | 264 | T1102, T1205, T1567, T1614 |
 | Wednesday (DoS) | 1,450 | 262 | T1102, T1614 |
 | Thursday (web attacks / infiltration) | 25,551 | 331 | T1102, T1566, T1567, T1614 |
 | Friday (port scan / DDoS / botnet) | 1,538 | 234 | T1102, T1614 |
 
-Day-wide over the monitored `192.168.10.0/24` hosts (ET Open via `suricata-update`, `pipeline/suricata_runner`). Folded onto the 110 escalated demo windows (`demo/fold_suricata.py`), 3 overlap an ET-alert 60 s window: an `ET SCAN` MSSQL-port hit on a malicious Friday window (Tier-0 corroborating the cascade), plus `ET DNS .cc TLD` and `ET INFO OpenSSL Demo CA` on benign windows. The small overlap is expected — the demo windows are mostly LLM-escalated C2 / slow-DoS sessions that commodity ET signatures do not flag, so Tier-0 (known-threat signatures) and Tier-2 (behavioral LLM triage) are complementary rather than redundant.
+Day-wide over the monitored `192.168.10.0/24` hosts (ET Open via `suricata-update`, `pipeline/suricata_runner`). Monday carries no attacks yet produces 8,279 alerts across 538 windows, dominated by informational/policy signatures (`ET JA3 Possible Adware` x6,092, TLS handshake failures, STUN, DNS TLD queries): ET Open commodity rules are noisy on ordinary benign traffic. Folded onto the 110 demo windows (`demo/fold_suricata.py`), 4 coincide with an ET-alert 60 s window: one `ET SCAN` MSSQL-port hit on a malicious Friday window, and three informational hits on benign windows (`ET DNS .cc TLD`, `ET INFO OpenSSL Demo CA`, `ET INFO .biz TLD`). The ET Open MITRE tags above (`T1102`, `T1205`, `T1566`, `T1567`, `T1614`) describe the signature categories, not the CIC ground-truth attack classes (brute force `T1110`, DoS `T1498`/`T1499`, port scan `T1595`); Tier-0 adds an independent known-signature view alongside the behavioral LLM tier. A demo window with no alert is left empty.
 
 ---
 
@@ -165,8 +167,8 @@ Day-wide over the monitored `192.168.10.0/24` hosts (ET Open via `suricata-updat
 
 `model/cascade.py` chains PCAP -> Zeek -> 60 s windows -> Tier 0 (optional) -> Tier 1 gate -> Tier 2 LLM (`model/stage2/infer.py`).
 
-- On CIC-IDS2017 Wednesday, Stage 1 clears 69% of windows as benign and escalates 31%.
-- In a 40-window run using the class-balanced Stage-2 checkpoint, 24 windows cleared at the gate and 16 escalated; the LLM flagged 3 malicious windows (`T1071.001`, `T1595`, `T1499`), including 2 low-probability windows (`p=0.02`, `0.006`) escalated by heuristic overrides (`high_dns_entropy`, `periodic_beacon`).
+- On CIC-IDS2017 Wednesday, the default `cascade.py` gate is the stratified checkpoint (`cic_strat`, in-sample for Wednesday): it clears 69% of windows as benign and escalates 31%. The held-out cross-day `run` split (Tier 1 table) is stricter: 62% cleared, 38% escalated. The latency speedup below is computed from the 69% in-sample clear rate.
+- In a 40-window multi-day run (not Wednesday-only) using the class-balanced Stage-2 checkpoint, 24 windows cleared at the gate and 16 escalated; the LLM flagged 3 malicious windows (`T1071.001`, `T1595`, `T1499`), including 2 low-probability windows (`p=0.02`, `0.006`) escalated by heuristic overrides (`high_dns_entropy`, `periodic_beacon`).
 - Offline mode (`--no-stage2`) runs Tiers 0-1 without Tinker; `--windows` skips Zeek.
 
 ---
@@ -181,13 +183,13 @@ Measured wall-clock on a 10-core M-series Mac:
 | Tier 0 (Suricata) | ~4-5 s fixed startup | rule-load dominated on small PCAPs |
 | Tier 2 (LLM) | ~4.3 s/window | hosted Tinker round-trip + rate limiting |
 
-With 69% of windows cleared at Tier 1, mean per-window cascade latency drops from 4.29 s (LLM on all windows) to ~1.33 s (~3.2x).
+With 69% of windows cleared at Tier 1 (the in-sample stratified gate on Wednesday), mean per-window cascade latency drops from 4.29 s (LLM on all windows) to ~1.33 s (~3.2x). At the held-out cross-day clear rate of 62%, the same arithmetic (0.38 × 4.29 s) gives ~1.63 s/window (~2.6x). Both are derived from the logged 4.29 s Tier-2 cost and the respective clear rates.
 
 ---
 
 ## Evasion and Leakage Audit (`scripts/evasion_audit.py`)
 
-Feature perturbations applied to 891 held-out malicious CIC-IDS2017 windows scored by the Stage-1 gate:
+Feature perturbations applied to all 891 malicious CIC-IDS2017 windows (`data/windows_cic`, every window labeled malicious, not a held-out split) scored by the stratified Stage-1 gate (`cic_strat`, which trained on ~90% of these). This probes how robust Stage-1 *escalation* is to perturbation, not held-out generalization; the held-out recall numbers are in the Tier 1 table above (gate miss rate 2.2% in-distribution, 11.1% cross-day):
 
 | Tactic | Escalation recall |
 | --- | --- |

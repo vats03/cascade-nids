@@ -1,0 +1,377 @@
+{
+  "source": "Every figure below is from a logged evaluation run (RESULTS.md and reports/*.json). The split is named in each section: held-out day, cross-day, or a full-set robustness probe.",
+  "headline": [
+    { "num": "0.84", "lbl": "MITRE accuracy, best Stage-2 (held-out CIC Wed)" },
+    { "num": "0.99", "lbl": "Verdict F1, fine-tuned LLM (held-out CIC Wed)" },
+    { "num": "0.96", "lbl": "Evidence F1, best Stage-2 (held-out CIC Wed)" },
+    { "num": "0.984", "lbl": "Detection recall on the unseen attack (T1499)" }
+  ],
+  "sections": [
+    {
+      "id": "tier1",
+      "tier": "Tier 1",
+      "title": "LightGBM gate",
+      "blurb": "Calibrated LightGBM plus a 3-way gate on 19 Zeek flow features. The gate clears the benign bulk in microseconds; only escalated windows reach the LLM.",
+      "tables": [
+        {
+          "caption": "CIC-IDS2017 (26,685 windows, 891 malicious / 3.3%)",
+          "columns": ["Metric", "In-distribution (stratified)", "Cross-day (run)"],
+          "rows": [
+            ["PR-AUC", "0.65", "0.10"],
+            ["Recall @ 1% FPR", "0.28", "0.00"],
+            ["Gate miss rate", "2.2%", "11.1%"],
+            ["Benign cleared by Stage 1", "68%", "62%"],
+            ["Escalated to Stage 2", "34%", "38%"]
+          ]
+        },
+        {
+          "caption": "Synthetic lab (held-out run_06)",
+          "columns": ["Metric", "Single-class hosts", "Mixed + evasion"],
+          "rows": [
+            ["PR-AUC", "1.00", "1.00"],
+            ["Recall @ 1% FPR", "1.00", "1.00"],
+            ["Gate miss rate", "0.00", "0.00"],
+            ["Escalation rate", "14.3%", "0.0%"]
+          ]
+        }
+      ],
+      "note": "Synthetic lab is 6 Docker runs (47 and 101 sanitized 60 s windows). CIC splits: stratified (in-distribution random windows) vs run (cross-day: train Fri+Mon, calib Thu, thresh Tue, test Wed). Cross-day PR-AUC collapses to 0.10; that is the hard generalization case the LLM tier is built to catch."
+    },
+    {
+      "id": "tier2",
+      "tier": "Tier 2",
+      "title": "Inkling-2-Mini LoRA, CIC Wednesday held-out",
+      "blurb": "LoRA rank 32 on Inkling-2-Mini, temperature 0.0. Eval is 100 balanced held-out Wednesday windows (72 malicious / 28 benign).",
+      "tables": [
+        {
+          "caption": "Base vs few-shot vs fine-tuned",
+          "columns": ["Metric", "Base (0-shot)", "Base (4-shot)", "SFT (e2)", "SFT (e3)"],
+          "highlight": 4,
+          "rows": [
+            ["JSON validity", "0.00", "0.19", "1.00", "1.00"],
+            ["Verdict F1", "0.00", "0.10", "0.99", "0.986"],
+            ["Verdict precision / recall", "- / 0.00", "0.40 / 0.06", "0.99 / 0.99", "0.986 / 0.986"],
+            ["Evidence F1", "-", "0.67*", "0.94", "0.888"],
+            ["MITRE accuracy", "-", "0.25*", "0.10", "0.127"],
+            ["Hallucination rate", "-", "0.00", "0.00", "0.00"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "Verdict F1 by checkpoint (CIC Wed)",
+          "max": 1,
+          "bars": [
+            { "label": "Base (0-shot)", "value": 0.00, "tone": "bad" },
+            { "label": "Base (4-shot)", "value": 0.10, "tone": "bad" },
+            { "label": "SFT (e2)", "value": 0.99, "tone": "good" },
+            { "label": "SFT (e3)", "value": 0.986, "tone": "good" }
+          ]
+        }
+      ],
+      "note": "*4-shot MITRE and evidence are over 1 of 4 valid malicious predictions (19% valid JSON overall). Fine-tuning takes JSON validity 0.00 to 1.00 and Verdict F1 0.00 to 0.99."
+    },
+    {
+      "id": "mitre-seen",
+      "tier": "Tier 2",
+      "title": "MITRE seen vs unseen",
+      "blurb": "SFT-e3 over the 72 malicious Wednesday windows. T1498 (DoS Hulk) appears as Friday DDoS in training; T1499 (slowloris) does not appear in training.",
+      "tables": [
+        {
+          "columns": ["Gold technique", "In training", "MITRE accuracy", "Verdict recall", "n"],
+          "rows": [
+            ["T1498 (DoS Hulk)", "Yes", "1.000", "1.000", "9"],
+            ["T1499 (slowloris)", "No", "0.000", "0.984", "63"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "Detection generalizes, attribution does not (SFT-e3)",
+          "max": 1,
+          "bars": [
+            { "label": "MITRE acc, T1498 (seen)", "value": 1.000, "tone": "good" },
+            { "label": "MITRE acc, T1499 (unseen)", "value": 0.000, "tone": "bad" },
+            { "label": "Verdict recall, T1498 (seen)", "value": 1.000, "tone": "good" },
+            { "label": "Verdict recall, T1499 (unseen)", "value": 0.984, "tone": "good" }
+          ]
+        }
+      ],
+      "note": "Detection generalizes to the unseen attack (0.984 verdict recall), while MITRE attribution requires the technique to be present in training data."
+    },
+    {
+      "id": "grpo",
+      "tier": "Tier 2",
+      "title": "GRPO / RLVR comparison",
+      "blurb": "GRPO (RLVR) with a deterministic verifier reward (model/stage2/verifiers.py), 2 inits: a saturated SFT-e3 baseline and an undertrained 1-epoch baseline.",
+      "tables": [
+        {
+          "caption": "Saturated baseline (SFT-e3 init)",
+          "columns": ["Metric", "SFT-e3", "GRPO", "Delta"],
+          "rows": [
+            ["JSON validity", "1.00", "1.00", "0"],
+            ["Verdict F1", "0.986", "0.979", "-0.007"],
+            ["Verdict precision / recall", "0.986 / 0.986", "0.986 / 0.972", "0 / -0.014"],
+            ["Evidence F1", "0.888", "0.901", "+0.013"],
+            ["MITRE accuracy", "0.127", "0.114", "-0.013"],
+            ["Confusion tp/fp/fn/tn", "71/1/1/27", "70/1/2/27", "+1 FN"]
+          ]
+        },
+        {
+          "caption": "Undertrained baseline (1 epoch, 400 examples)",
+          "columns": ["Metric", "Weak SFT", "GRPO on weak"],
+          "highlight": 2,
+          "rows": [
+            ["Verdict F1", "0.879", "0.904"],
+            ["Verdict precision", "0.899", "0.968"],
+            ["Verdict recall", "0.861", "0.847"],
+            ["Evidence F1", "0.771", "0.869"],
+            ["False positives", "7", "2"],
+            ["JSON validity", "0.99", "1.00"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "RLVR lift on the undertrained policy",
+          "max": 1,
+          "bars": [
+            { "label": "Verdict F1, weak SFT", "value": 0.879, "tone": "mid" },
+            { "label": "Verdict F1, GRPO", "value": 0.904, "tone": "good" },
+            { "label": "Evidence F1, weak SFT", "value": 0.771, "tone": "mid" },
+            { "label": "Evidence F1, GRPO", "value": 0.869, "tone": "good" }
+          ]
+        }
+      ],
+      "note": "Saturated run: 17/30 iterations produced non-zero gradients (13/30 had uniform group rewards), so GRPO is roughly neutral. Undertrained run: 40/40 iterations had gradient, and RLVR helps most, +0.025 Verdict F1 and false positives 7 to 2."
+    },
+    {
+      "id": "cross-dataset",
+      "tier": "Cross-dataset",
+      "title": "UNSW-NB15 generalization",
+      "blurb": "UNSW-NB15_1 (700k flows) windowed per host and labeled via pipeline/unsw_taxonomy.py. Combined training uses per-technique capping (class-balanced). Recommended Stage-2 checkpoint.",
+      "tables": [
+        {
+          "caption": "Held-out UNSW-NB15 (135 windows)",
+          "columns": ["Metric", "CIC-only SFT-e3", "CIC+UNSW (v1)", "CIC+UNSW (balanced)"],
+          "highlight": 3,
+          "rows": [
+            ["JSON validity", "1.00", "1.00", "1.00"],
+            ["MITRE accuracy", "0.21", "0.41", "0.50"],
+            ["Evidence F1", "0.774", "0.923", "0.920"],
+            ["Verdict precision", "0.808", "0.989", "1.000"],
+            ["Verdict recall", "0.955", "0.855", "0.764"],
+            ["Benign tn / fp", "0 / 25", "24 / 1", "25 / 0"]
+          ]
+        },
+        {
+          "caption": "Held-out CIC-IDS2017 Wednesday (100 windows)",
+          "columns": ["Metric", "CIC-only SFT-e3", "CIC+UNSW (v1)", "CIC+UNSW (balanced)"],
+          "highlight": 3,
+          "rows": [
+            ["MITRE accuracy (overall)", "0.127", "~0.74", "0.84"],
+            ["T1499 slowloris accuracy", "0.000", "0.794", "0.89"],
+            ["T1498 DoS Hulk accuracy", "1.000", "0.333", "0.00*"],
+            ["Evidence F1", "0.888", "0.973", "0.96"],
+            ["Verdict F1", "0.986", "0.965", "0.91"],
+            ["Hallucination rate", "0.00", "-", "0.00"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "MITRE accuracy on CIC Wed by training mix",
+          "max": 1,
+          "bars": [
+            { "label": "CIC-only (SFT-e3)", "value": 0.127, "tone": "bad" },
+            { "label": "CIC+UNSW (v1)", "value": 0.74, "tone": "mid", "approx": true },
+            { "label": "CIC+UNSW (balanced)", "value": 0.84, "tone": "good" }
+          ]
+        },
+        {
+          "caption": "MITRE accuracy on held-out UNSW by training mix",
+          "max": 1,
+          "bars": [
+            { "label": "CIC-only (SFT-e3)", "value": 0.21, "tone": "bad" },
+            { "label": "CIC+UNSW (v1)", "value": 0.41, "tone": "mid" },
+            { "label": "CIC+UNSW (balanced)", "value": 0.50, "tone": "good" }
+          ]
+        }
+      ],
+      "note": "*UNSW-NB15 maps all DoS flows to T1499, so CIC's 9 volumetric-DoS (T1498) windows get attributed as T1499. An unbalanced 2-epoch CIC+UNSW run collapsed to UNSW's majority class (T1190); per-technique capping resolved it. UNSW lacks DNS query and TLS SNI fields, leaving those features zeroed."
+    },
+    {
+      "id": "tier0",
+      "tier": "Tier 0",
+      "title": "Suricata (ET Open) on CIC attack days",
+      "blurb": "pipeline/suricata_runner.py runs Suricata 8 with ET Open offline, drops decoder noise, extracts MITRE tags from rule metadata, and joins alerts onto 60 s per-host windows.",
+      "tables": [
+        {
+          "caption": "Day-wide over the monitored 192.168.10.0/24 hosts",
+          "columns": ["Day (attack type)", "ET Open alerts", "Alert windows", "Suricata MITRE tags"],
+          "rows": [
+            ["Monday (all benign, baseline)", "8,279", "538", "T1205, T1567, T1614"],
+            ["Tuesday (brute force)", "1,523", "264", "T1102, T1205, T1567, T1614"],
+            ["Wednesday (DoS)", "1,450", "262", "T1102, T1614"],
+            ["Thursday (web / infiltration)", "25,551", "331", "T1102, T1566, T1567, T1614"],
+            ["Friday (scan / DDoS / botnet)", "1,538", "234", "T1102, T1614"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "ET Open alerts per CIC attack day",
+          "fmt": "raw",
+          "bars": [
+            { "label": "Monday (benign)", "value": 8279, "tone": "mid" },
+            { "label": "Tuesday", "value": 1523, "tone": "accent" },
+            { "label": "Wednesday", "value": 1450, "tone": "accent" },
+            { "label": "Thursday", "value": 25551, "tone": "accent" },
+            { "label": "Friday", "value": 1538, "tone": "accent" }
+          ]
+        }
+      ],
+      "note": "Monday (all benign) fires 8,279 alerts across 538 windows, mostly informational/policy signatures (JA3 adware, TLS, DNS TLD), so ET Open is noisy on ordinary traffic; synthetic lab PCAPs fire 0 ET threat alerts. Folded onto the 110 demo windows, 4 coincide with an ET-alert window (fold_suricata.py): one on a malicious Friday window, three informational hits on benign windows. The ET Open tags are signature categories, not the CIC ground-truth classes. A window with no alert is left empty."
+    },
+    {
+      "id": "cascade",
+      "tier": "Cascade",
+      "title": "End-to-end routing",
+      "blurb": "model/cascade.py chains PCAP to Zeek to 60 s windows to Tier 0 (optional) to the Tier 1 gate to the Tier 2 LLM.",
+      "stats": [
+        { "num": "69%", "lbl": "cleared at the gate (CIC Wed, in-sample gate)" },
+        { "num": "62%", "lbl": "cleared, held-out cross-day split" },
+        { "num": "3", "lbl": "LLM-flagged in a 40-window multi-day run" }
+      ],
+      "note": "The default cascade gate is the stratified checkpoint (in-sample for Wednesday), clearing 69%; the held-out cross-day split clears 62% (see the Tier 1 section). In a 40-window multi-day run on the class-balanced Stage-2 checkpoint, 24 windows cleared at the gate and 16 escalated; the LLM flagged 3 malicious windows (T1071.001, T1595, T1499), 2 of them low-probability windows (p=0.02, 0.006) escalated by heuristic overrides (high_dns_entropy, periodic_beacon)."
+    },
+    {
+      "id": "latency",
+      "tier": "Latency",
+      "title": "Per-tier wall-clock",
+      "blurb": "Measured on a 10-core M-series Mac (scripts/benchmark_latency.py).",
+      "tables": [
+        {
+          "columns": ["Tier", "Latency", "Notes"],
+          "rows": [
+            ["Tier 1 (LightGBM gate)", "~6.7 us/window amortized (150k/s batch); ~0.6 ms single-call", "single-call includes Python/pandas overhead"],
+            ["Tier 0 (Suricata)", "~4-5 s fixed startup", "rule-load dominated on small PCAPs"],
+            ["Tier 2 (LLM)", "~4.3 s/window", "hosted Tinker round-trip plus rate limiting"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "Mean per-window latency (seconds)",
+          "fmt": "raw",
+          "suffix": " s",
+          "bars": [
+            { "label": "LLM on every window", "value": 4.29, "tone": "bad" },
+            { "label": "Cascade (gate + LLM)", "value": 1.33, "tone": "good" }
+          ]
+        }
+      ],
+      "note": "With 69% of windows cleared at Tier 1, mean per-window cascade latency drops from 4.29 s (LLM on all) to ~1.33 s, about 3.2x."
+    },
+    {
+      "id": "evasion",
+      "tier": "Robustness",
+      "title": "Evasion and leakage audit",
+      "blurb": "Feature perturbations applied to all 891 malicious CIC windows (the full set, not a held-out split) scored by the stratified Stage-1 gate (scripts/evasion_audit.py). Probes robustness of Stage-1 escalation, not held-out generalization.",
+      "tables": [
+        {
+          "caption": "Escalation recall under evasion",
+          "columns": ["Tactic", "Escalation recall"],
+          "rows": [
+            ["baseline", "0.987"],
+            ["jitter", "0.987"],
+            ["packet padding", "0.987"],
+            ["DNS splitting / entropy-normalize", "0.988"],
+            ["decoy flows", "0.967"],
+            ["low-and-slow", "0.948"]
+          ]
+        },
+        {
+          "caption": "Escalation recall with a feature zeroed",
+          "columns": ["Feature zeroed", "Escalation recall"],
+          "rows": [
+            ["iat_cv", "1.00"],
+            ["dns_max_entropy", "0.979"],
+            ["orig_bytes_sum", "0.992"],
+            ["resp_bytes_sum", "0.988"],
+            ["flow_count", "0.976"],
+            ["failed_conn_ratio", "0.979"],
+            ["duration_max", "0.945"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "Escalation recall stays high across evasion tactics",
+          "max": 1,
+          "bars": [
+            { "label": "baseline", "value": 0.987, "tone": "good" },
+            { "label": "jitter", "value": 0.987, "tone": "good" },
+            { "label": "packet padding", "value": 0.987, "tone": "good" },
+            { "label": "DNS splitting", "value": 0.988, "tone": "good" },
+            { "label": "decoy flows", "value": 0.967, "tone": "good" },
+            { "label": "low-and-slow", "value": 0.948, "tone": "mid" }
+          ]
+        }
+      ],
+      "note": "Escalation recall stays in 0.945 to 1.00 across every perturbation; low-and-slow is weakest at 0.948. Zeroing iat_cv reads 1.00 because iat_cv=0 is perfect periodicity, which trips the periodic_beacon heuristic rather than ablating the feature."
+    },
+    {
+      "id": "ablation",
+      "tier": "Ablation",
+      "title": "Stage-2: LightGBM vs LLM",
+      "blurb": "Same 100 held-out Wednesday windows, using the 19 Stage-1 features (verdict head plus MITRE multiclass head) against the LLM (scripts/ablation_llm_vs_tree.py).",
+      "tables": [
+        {
+          "columns": ["Stage-2 model", "Verdict F1", "MITRE accuracy", "Evidence F1"],
+          "rows": [
+            ["LightGBM, CIC-only", "0.22", "0.04", "n/a"],
+            ["LightGBM, balanced CIC+UNSW", "0.36", "0.14", "n/a"],
+            ["LLM, CIC-only (SFT-e3)", "0.99", "0.13", "0.89"],
+            ["LLM, balanced CIC+UNSW", "0.91", "0.84", "0.96"]
+          ]
+        }
+      ],
+      "charts": [
+        {
+          "caption": "Verdict F1 by Stage-2 model",
+          "max": 1,
+          "bars": [
+            { "label": "Tree, CIC-only", "value": 0.22, "tone": "bad" },
+            { "label": "Tree, balanced", "value": 0.36, "tone": "bad" },
+            { "label": "LLM, CIC-only", "value": 0.99, "tone": "good" },
+            { "label": "LLM, balanced", "value": 0.91, "tone": "good" }
+          ]
+        },
+        {
+          "caption": "MITRE accuracy by Stage-2 model",
+          "max": 1,
+          "bars": [
+            { "label": "Tree, CIC-only", "value": 0.04, "tone": "bad" },
+            { "label": "Tree, balanced", "value": 0.14, "tone": "bad" },
+            { "label": "LLM, CIC-only", "value": 0.13, "tone": "mid" },
+            { "label": "LLM, balanced", "value": 0.84, "tone": "good" }
+          ]
+        }
+      ],
+      "note": "LightGBM reaches 1.00 precision but only 0.12 to 0.22 recall on Wednesday slow-DoS windows and cannot localize evidence flows. The LLM's real gain is attribution (MITRE 0.84 vs 0.14) and flow-level evidence."
+    },
+    {
+      "id": "injection",
+      "tier": "Security",
+      "title": "Prompt-injection defense",
+      "blurb": "Identifiers are tokenized before the model sees them (pipeline/serialize.py plus WindowTokenizer), so attacker-controlled strings in network metadata cannot reach the LLM as text.",
+      "stats": [
+        { "num": "4", "lbl": "injection payloads neutralized" },
+        { "num": "0", "lbl": "leaked words after sanitization" },
+        { "num": "54", "lbl": "unit tests collected" }
+      ],
+      "note": "Structural (tests/test_prompt_injection.py): four payloads embedded in TLS SNI and DNS query names (imperative override, dotted variant, hyphenated long label, JSON/markup break-out) pass through the sanitizer and reduce to DOMAIN_k(labels, len, ent, tld=other) with zero leaked words. Behavioral (scripts/check_injection_behavior.py): appending raw injection imperatives directly to a serialized prompt, bypassing the sanitizer, can flip verdicts to BENIGN or break JSON, which is why sanitization runs before the model."
+    }
+  ]
+}

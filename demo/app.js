@@ -34,6 +34,24 @@ function init() {
   renderList();
   $("#search").addEventListener("input", (e) => { FILTER.q = e.target.value.trim().toLowerCase(); renderList(); });
   if (DATA.featured && DATA.featured.length) select(DATA.featured[0].id);
+  setupTabs();
+  renderResults();
+}
+
+function setupTabs() {
+  const tabs = Array.from(document.querySelectorAll(".tab"));
+  if (!tabs.length) return;
+  const views = { explorer: $("#view-explorer"), results: $("#view-results") };
+  tabs.forEach((t) => t.addEventListener("click", () => {
+    const v = t.dataset.view;
+    tabs.forEach((x) => {
+      const on = x === t;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    Object.entries(views).forEach(([k, el]) => { if (el) el.hidden = (k !== v); });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
 }
 function renderStats() {
   const s = DATA.summary;
@@ -157,11 +175,11 @@ function renderDetail(s) {
     t2cls = s.stage2.verdict === "MALICIOUS" ? "flag" : "cleared";
     const m = s.mitre;
     t2 = `
-      <div class="row verd ${s.stage2.verdict === "MALICIOUS" ? "" : ""}">${esc(s.stage2.verdict)}${s.stage2.severity ? ` <span class="sev">· ${esc(s.stage2.severity)}</span>` : ""}</div>
+      <div class="row verd">${esc(s.stage2.verdict)}${s.stage2.severity ? ` <span class="sev">· ${esc(s.stage2.severity)}</span>` : ""}</div>
       ${m ? `<div class="row"><span class="k">MITRE</span> <a href="${esc(m.url)}" target="_blank" rel="noopener"><b class="mono">${esc(m.id)}</b></a> ${esc(m.name)} <span class="k">(${esc(m.tactic)})</span></div>` : `<div class="row k">no technique (benign)</div>`}
       ${s.stage2.evidence_flows && s.stage2.evidence_flows.length ? `<div class="row"><span class="k">evidence flows</span> <span class="mono">${esc(s.stage2.evidence_flows.join(", "))}</span></div>` : ""}`;
   } else {
-    t2 = `<div class="k">Not escalated — the Stage-1 gate cleared this session, so the LLM never ran.</div>`;
+    t2 = `<div class="k">Not escalated. The Stage-1 gate cleared this session, so the LLM never ran.</div>`;
   }
 
   const head = `
@@ -191,8 +209,10 @@ function renderDetail(s) {
     </div>`;
 
   const extra = [];
-  if (s.owasp && s.owasp.length) extra.push(`<span><b>OWASP:</b> ${esc(s.owasp.join(", "))}</span>`);
-  if (s.cve && s.cve.length) extra.push(`<span><b>CVE:</b> ${esc(s.cve.join(", "))}</span>`);
+  const asArr = (v) => Array.isArray(v) ? v : (v == null || v === "" ? [] : [v]);
+  const ow = asArr(s.owasp), cv = asArr(s.cve);
+  if (ow.length) extra.push(`<span><b>OWASP:</b> ${esc(ow.join(", "))}</span>`);
+  if (cv.length) extra.push(`<span><b>CVE:</b> ${esc(cv.join(", "))}</span>`);
   const meta = `<div class="meta"><span><b>decided by</b> ${escalated ? "Tier 2 (LLM)" : "Tier 1 (gate)"}</span>
     <span><b>flows</b> ${s.evidence_flows.length ? s.evidence_flows.length + " cited" : "—"}</span>${extra.join("")}</div>`;
 
@@ -206,4 +226,73 @@ function highlightWindow(text, evidence) {
     const safe = esc(line);
     return (m && ev.has(Number(m[1]))) ? `<span class="ev">${safe}</span>` : safe;
   }).join("\n");
+}
+
+// ---- Results & Evaluations tab ---------------------------------------------
+// Renders DATA.evals (generated from demo/evals.json, which mirrors RESULTS.md
+// and reports/*.json). All figures are from logged held-out runs.
+
+function tiles(list, cls) {
+  if (!list || !list.length) return "";
+  const t = list.map((h) =>
+    `<div class="stat"><div class="num">${esc(h.num)}</div><div class="lbl">${esc(h.lbl)}</div></div>`).join("");
+  return `<div class="rstats ${cls || ""}">${t}</div>`;
+}
+
+function resultTable(t) {
+  const hl = (typeof t.highlight === "number") ? t.highlight : -1;
+  const cap = t.caption ? `<caption>${esc(t.caption)}</caption>` : "";
+  const cell = (tag, c, i) =>
+    `<${tag} class="${i === hl ? "hl" : ""}${i === 0 ? " lead" : ""}">${esc(c)}</${tag}>`;
+  const head = `<tr>${t.columns.map((c, i) => cell("th", c, i)).join("")}</tr>`;
+  const body = t.rows.map((r) => `<tr>${r.map((c, i) => cell("td", c, i)).join("")}</tr>`).join("");
+  return `<div class="rtable-wrap"><table class="rtable">${cap}<thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+
+function fmtRatio(v) { return v.toFixed(3).replace(/0+$/, "").replace(/\.$/, ""); }
+
+function barChart(c) {
+  const raw = c.fmt === "raw";
+  const max = c.max || Math.max.apply(null, c.bars.map((b) => b.value)) || 1;
+  const label = (b) => {
+    const pre = b.approx ? "~" : "";
+    return raw ? pre + b.value.toLocaleString("en-US") + (c.suffix || "") : pre + fmtRatio(b.value);
+  };
+  const cap = c.caption ? `<div class="chart-cap">${esc(c.caption)}</div>` : "";
+  const rows = c.bars.map((b) => {
+    const w = Math.max(1.5, (b.value / max) * 100);
+    const tone = ["good", "bad", "mid", "accent"].indexOf(b.tone) >= 0 ? b.tone : "accent";
+    return `<div class="bar-row">
+      <div class="bar-top"><span class="bl">${esc(b.label)}</span><span class="bv mono">${esc(label(b))}</span></div>
+      <div class="bar-track"><i class="bar-fill ${tone}" style="width:${w}%"></i></div>
+    </div>`;
+  }).join("");
+  return `<div class="chart">${cap}<div class="bars">${rows}</div></div>`;
+}
+
+function renderEvalSection(s) {
+  const pill = s.tier ? `<span class="rpill">${esc(s.tier)}</span>` : "";
+  const blurb = s.blurb ? `<p class="rblurb">${esc(s.blurb)}</p>` : "";
+  const tbls = (s.tables || []).map(resultTable).join("");
+  const chts = (s.charts || []).map(barChart).join("");
+  const note = s.note ? `<p class="rnote">${esc(s.note)}</p>` : "";
+  return `<section class="rcard" id="r-${esc(s.id)}">
+    <div class="rcard-head">${pill}<h3>${esc(s.title)}</h3></div>
+    ${blurb}${tiles(s.stats, "sm")}${tbls}${chts}${note}
+  </section>`;
+}
+
+function renderResults() {
+  const root = $("#results");
+  if (!root) return;
+  const E = DATA.evals;
+  if (!E || !E.sections) {
+    root.innerHTML = `<p class="empty">No evaluation data found in <code>data.json</code>.</p>`;
+    return;
+  }
+  const head = `<div class="results-head">
+      <h2>Results &amp; Evaluations</h2>
+      <p class="results-src">${esc(E.source || "")}</p>
+    </div>`;
+  root.innerHTML = head + tiles(E.headline) + E.sections.map(renderEvalSection).join("");
 }
