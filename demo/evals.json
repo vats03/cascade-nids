@@ -20,8 +20,8 @@
             ["PR-AUC", "0.65", "0.10"],
             ["Recall @ 1% FPR", "0.28", "0.00"],
             ["Gate miss rate", "2.2%", "11.1%"],
-            ["Benign cleared by Stage 1", "68%", "62%"],
-            ["Escalated to Stage 2", "34%", "38%"]
+            ["Benign cleared by Stage 1 (% of benign)", "68%", "62%"],
+            ["Escalated to Stage 2 (% of all)", "34%", "38%"]
           ]
         },
         {
@@ -239,11 +239,11 @@
       "title": "End-to-end routing",
       "blurb": "model/cascade.py chains PCAP to Zeek to 60 s windows to Tier 0 (optional) to the Tier 1 gate to the Tier 2 LLM.",
       "stats": [
-        { "num": "69%", "lbl": "cleared at the gate (CIC Wed, in-sample gate)" },
-        { "num": "62%", "lbl": "cleared, held-out cross-day split" },
+        { "num": "62%", "lbl": "cleared at the gate (held-out cross-day, default)" },
+        { "num": "38%", "lbl": "escalated to the LLM (held-out)" },
         { "num": "3", "lbl": "LLM-flagged in a 40-window multi-day run" }
       ],
-      "note": "The default cascade gate is the stratified checkpoint (in-sample for Wednesday), clearing 69%; the held-out cross-day split clears 62% (see the Tier 1 section). In a 40-window multi-day run on the class-balanced Stage-2 checkpoint, 24 windows cleared at the gate and 16 escalated; the LLM flagged 3 malicious windows (T1071.001, T1595, T1499), 2 of them low-probability windows (p=0.02, 0.006) escalated by heuristic overrides (high_dns_entropy, periodic_beacon)."
+      "note": "cascade.py now defaults to the held-out cross-day gate (cic_run), clearing 62% and escalating 38% (confirmed clear_rate 0.615 over 5,453 Wednesday windows); the in-sample stratified gate clears 69%. In a 40-window multi-day run on the class-balanced Stage-2 checkpoint, 24 windows cleared at the gate and 16 escalated; the LLM flagged 3 malicious windows (T1071.001, T1595, T1499), 2 of them low-probability windows (p=0.02, 0.006) escalated by heuristic overrides (high_dns_entropy, periodic_beacon)."
     },
     {
       "id": "latency",
@@ -267,71 +267,85 @@
           "suffix": " s",
           "bars": [
             { "label": "LLM on every window", "value": 4.29, "tone": "bad" },
-            { "label": "Cascade (gate + LLM)", "value": 1.33, "tone": "good" }
+            { "label": "Cascade (held-out gate, 62% clear)", "value": 1.63, "tone": "good" },
+            { "label": "Cascade (in-sample gate, 69% clear)", "value": 1.33, "tone": "mid" }
           ]
         }
       ],
-      "note": "With 69% of windows cleared at Tier 1, mean per-window cascade latency drops from 4.29 s (LLM on all) to ~1.33 s, about 3.2x."
+      "note": "With the default held-out gate clearing 62% at Tier 1, mean per-window cascade latency drops from 4.29 s (LLM on all) to ~1.63 s, about 2.6x; the in-sample stratified gate clears 69%, giving ~1.33 s (3.2x). Both derive from the logged 4.29 s Tier-2 cost."
     },
     {
       "id": "evasion",
       "tier": "Robustness",
       "title": "Evasion and leakage audit",
-      "blurb": "Feature perturbations applied to all 891 malicious CIC windows (the full set, not a held-out split) scored by the stratified Stage-1 gate (scripts/evasion_audit.py). Probes robustness of Stage-1 escalation, not held-out generalization.",
+      "blurb": "Two probes on Stage-1 escalation recall: a held-out cross-day probe (72 malicious Wednesday windows scored by the cic_run gate that never saw Wednesday) and a full-set in-distribution robustness probe (all 891 malicious windows, stratified gate). Held-out is the honest generalization result.",
       "tables": [
         {
-          "caption": "Escalation recall under evasion",
+          "caption": "Held-out cross-day: escalation recall under evasion (72 Wednesday windows, cic_run gate)",
           "columns": ["Tactic", "Escalation recall"],
           "rows": [
-            ["baseline", "0.987"],
-            ["jitter", "0.987"],
-            ["packet padding", "0.987"],
-            ["DNS splitting / entropy-normalize", "0.988"],
-            ["decoy flows", "0.967"],
-            ["low-and-slow", "0.948"]
+            ["baseline", "0.889"],
+            ["jitter", "0.917"],
+            ["packet padding", "0.903"],
+            ["decoy flows", "0.931"],
+            ["DNS splitting", "0.889"],
+            ["low-and-slow", "0.861"]
           ]
         },
         {
-          "caption": "Escalation recall with a feature zeroed",
+          "caption": "Held-out cross-day: escalation recall with a feature zeroed",
           "columns": ["Feature zeroed", "Escalation recall"],
           "rows": [
-            ["iat_cv", "1.00"],
-            ["dns_max_entropy", "0.979"],
-            ["orig_bytes_sum", "0.992"],
-            ["resp_bytes_sum", "0.988"],
-            ["flow_count", "0.976"],
-            ["failed_conn_ratio", "0.979"],
-            ["duration_max", "0.945"]
+            ["flow_count", "0.458"],
+            ["duration_max", "0.722"],
+            ["failed_conn_ratio", "0.806"],
+            ["dns_max_entropy", "0.889"],
+            ["resp_bytes_sum", "0.889"],
+            ["orig_bytes_sum", "0.944"],
+            ["iat_cv", "0.986"]
           ]
         }
       ],
       "charts": [
         {
-          "caption": "Escalation recall stays high across evasion tactics",
+          "caption": "Held-out escalation recall under evasion (baseline 0.889)",
           "max": 1,
           "bars": [
-            { "label": "baseline", "value": 0.987, "tone": "good" },
-            { "label": "jitter", "value": 0.987, "tone": "good" },
-            { "label": "packet padding", "value": 0.987, "tone": "good" },
-            { "label": "DNS splitting", "value": 0.988, "tone": "good" },
-            { "label": "decoy flows", "value": 0.967, "tone": "good" },
-            { "label": "low-and-slow", "value": 0.948, "tone": "mid" }
+            { "label": "baseline", "value": 0.889, "tone": "accent" },
+            { "label": "jitter", "value": 0.917, "tone": "good" },
+            { "label": "packet padding", "value": 0.903, "tone": "good" },
+            { "label": "decoy flows", "value": 0.931, "tone": "good" },
+            { "label": "DNS splitting", "value": 0.889, "tone": "accent" },
+            { "label": "low-and-slow", "value": 0.861, "tone": "mid" }
+          ]
+        },
+        {
+          "caption": "Held-out escalation recall with a feature zeroed (gate reliance)",
+          "max": 1,
+          "bars": [
+            { "label": "flow_count", "value": 0.458, "tone": "bad" },
+            { "label": "duration_max", "value": 0.722, "tone": "mid" },
+            { "label": "failed_conn_ratio", "value": 0.806, "tone": "mid" },
+            { "label": "dns_max_entropy", "value": 0.889, "tone": "accent" },
+            { "label": "resp_bytes_sum", "value": 0.889, "tone": "accent" },
+            { "label": "orig_bytes_sum", "value": 0.944, "tone": "good" },
+            { "label": "iat_cv", "value": 0.986, "tone": "good" }
           ]
         }
       ],
-      "note": "Escalation recall stays in 0.945 to 1.00 across every perturbation; low-and-slow is weakest at 0.948. Zeroing iat_cv reads 1.00 because iat_cv=0 is perfect periodicity, which trips the periodic_beacon heuristic rather than ablating the feature."
+      "note": "Only low-and-slow reduces escalation below the 0.889 baseline (0.861); perturbations that raise flow or inter-arrival features escalate more often, not less. Zeroing flow_count is the most damaging (0.458), so the cross-day gate leans on flow count. iat_cv zeroed reads 0.986 because iat_cv=0 trips the periodic_beacon heuristic rather than ablating the feature. The full-set in-distribution probe (stratified gate, all 891 windows) stays flat at 0.945-1.00 as a stability check."
     },
     {
       "id": "ablation",
       "tier": "Ablation",
       "title": "Stage-2: LightGBM vs LLM",
-      "blurb": "Same 100 held-out Wednesday windows, using the 19 Stage-1 features (verdict head plus MITRE multiclass head) against the LLM (scripts/ablation_llm_vs_tree.py).",
+      "blurb": "Same 100 held-out Wednesday windows and the 19 Stage-1 features, against the LLM. The tree is a fair baseline: class-balanced with its threshold tuned on a held-out slice of train (scripts/ablation_llm_vs_tree.py).",
       "tables": [
         {
           "columns": ["Stage-2 model", "Verdict F1", "MITRE accuracy", "Evidence F1"],
           "rows": [
-            ["LightGBM, CIC-only", "0.22", "0.04", "n/a"],
-            ["LightGBM, balanced CIC+UNSW", "0.36", "0.14", "n/a"],
+            ["LightGBM, CIC-only (balanced, tuned)", "0.61", "0.10", "n/a"],
+            ["LightGBM, balanced CIC+UNSW (tuned)", "0.38", "0.22", "n/a"],
             ["LLM, CIC-only (SFT-e3)", "0.99", "0.13", "0.89"],
             ["LLM, balanced CIC+UNSW", "0.91", "0.84", "0.96"]
           ]
@@ -342,8 +356,8 @@
           "caption": "Verdict F1 by Stage-2 model",
           "max": 1,
           "bars": [
-            { "label": "Tree, CIC-only", "value": 0.22, "tone": "bad" },
-            { "label": "Tree, balanced", "value": 0.36, "tone": "bad" },
+            { "label": "Tree, CIC-only", "value": 0.61, "tone": "mid" },
+            { "label": "Tree, balanced", "value": 0.38, "tone": "bad" },
             { "label": "LLM, CIC-only", "value": 0.99, "tone": "good" },
             { "label": "LLM, balanced", "value": 0.91, "tone": "good" }
           ]
@@ -352,14 +366,14 @@
           "caption": "MITRE accuracy by Stage-2 model",
           "max": 1,
           "bars": [
-            { "label": "Tree, CIC-only", "value": 0.04, "tone": "bad" },
-            { "label": "Tree, balanced", "value": 0.14, "tone": "bad" },
+            { "label": "Tree, CIC-only", "value": 0.10, "tone": "bad" },
+            { "label": "Tree, balanced", "value": 0.22, "tone": "mid" },
             { "label": "LLM, CIC-only", "value": 0.13, "tone": "mid" },
             { "label": "LLM, balanced", "value": 0.84, "tone": "good" }
           ]
         }
       ],
-      "note": "LightGBM reaches 1.00 precision but only 0.12 to 0.22 recall on Wednesday slow-DoS windows and cannot localize evidence flows. The LLM's real gain is attribution (MITRE 0.84 vs 0.14) and flow-level evidence."
+      "note": "Even a fair class-balanced, threshold-tuned tree trails the LLM on verdict F1 (CIC-only 0.61 vs 0.99). The durable gap is attribution and evidence: the best tree reaches 0.22 MITRE accuracy against the LLM's 0.84, and the window-level tree produces no per-flow evidence."
     },
     {
       "id": "injection",

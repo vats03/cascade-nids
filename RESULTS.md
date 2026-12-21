@@ -167,7 +167,7 @@ Day-wide over the monitored `192.168.10.0/24` hosts (ET Open via `suricata-updat
 
 `model/cascade.py` chains PCAP -> Zeek -> 60 s windows -> Tier 0 (optional) -> Tier 1 gate -> Tier 2 LLM (`model/stage2/infer.py`).
 
-- On CIC-IDS2017 Wednesday, the default `cascade.py` gate is the stratified checkpoint (`cic_strat`, in-sample for Wednesday): it clears 69% of windows as benign and escalates 31%. The held-out cross-day `run` split (Tier 1 table) is stricter: 62% cleared, 38% escalated. The latency speedup below is computed from the 69% in-sample clear rate.
+- On CIC-IDS2017 Wednesday, `cascade.py` now defaults to the held-out cross-day gate (`cic_run`): it clears 62% of windows as benign and escalates 38% (confirmed `clear_rate` 0.615 over the 5,453 Wednesday windows via `--no-stage2`). The in-sample stratified gate (`cic_strat`) clears 69%; both clear rates feed the latency note below.
 - In a 40-window multi-day run (not Wednesday-only) using the class-balanced Stage-2 checkpoint, 24 windows cleared at the gate and 16 escalated; the LLM flagged 3 malicious windows (`T1071.001`, `T1595`, `T1499`), including 2 low-probability windows (`p=0.02`, `0.006`) escalated by heuristic overrides (`high_dns_entropy`, `periodic_beacon`).
 - Offline mode (`--no-stage2`) runs Tiers 0-1 without Tinker; `--windows` skips Zeek.
 
@@ -183,39 +183,53 @@ Measured wall-clock on a 10-core M-series Mac:
 | Tier 0 (Suricata) | ~4-5 s fixed startup | rule-load dominated on small PCAPs |
 | Tier 2 (LLM) | ~4.3 s/window | hosted Tinker round-trip + rate limiting |
 
-With 69% of windows cleared at Tier 1 (the in-sample stratified gate on Wednesday), mean per-window cascade latency drops from 4.29 s (LLM on all windows) to ~1.33 s (~3.2x). At the held-out cross-day clear rate of 62%, the same arithmetic (0.38 × 4.29 s) gives ~1.63 s/window (~2.6x). Both are derived from the logged 4.29 s Tier-2 cost and the respective clear rates.
+With the default held-out cross-day gate clearing 62% at Tier 1, mean per-window cascade latency drops from 4.29 s (LLM on all windows) to ~1.63 s (~2.6x), by the arithmetic 0.38 × 4.29 s. The in-sample stratified gate clears 69%, giving ~1.33 s (~3.2x). Both are derived from the logged 4.29 s Tier-2 cost and the respective clear rates.
 
 ---
 
 ## Evasion and Leakage Audit (`scripts/evasion_audit.py`)
 
-Feature perturbations applied to all 891 malicious CIC-IDS2017 windows (`data/windows_cic`, every window labeled malicious, not a held-out split) scored by the stratified Stage-1 gate (`cic_strat`, which trained on ~90% of these). This probes how robust Stage-1 *escalation* is to perturbation, not held-out generalization; the held-out recall numbers are in the Tier 1 table above (gate miss rate 2.2% in-distribution, 11.1% cross-day):
+Two probes measure how perturbing derived window features changes Stage-1 *escalation recall* (does the gate still route the window to Stage 2?).
 
-| Tactic | Escalation recall |
+**Held-out cross-day** (`reports/evasion_audit_heldout.json`): the 72 malicious Wednesday windows (the cross-day test day) scored by the `cic_run` gate, which never saw Wednesday. Baseline escalation recall is **0.889** (8 of 72 missed), consistent with the 11.1% cross-day gate miss rate above and well below the in-sample figure.
+
+| Tactic | Escalation recall (held-out) |
 | --- | --- |
-| baseline | 0.987 |
-| jitter | 0.987 |
-| packet padding | 0.987 |
-| DNS splitting / entropy-normalize | 0.988 |
-| decoy flows | 0.967 |
-| low-and-slow | 0.948 |
+| baseline | 0.889 |
+| jitter | 0.917 |
+| packet padding | 0.903 |
+| decoy flows | 0.931 |
+| DNS splitting | 0.889 |
+| low-and-slow | 0.861 |
 
-Zeroing individual features (`iat_cv`, `dns_max_entropy`, `orig_bytes_sum`, `resp_bytes_sum`, `flow_count`, `failed_conn_ratio`, `duration_max`) keeps escalation recall in 0.945-1.00 (`duration_max`: 0.945; `iat_cv`: 1.00 via periodic-beacon heuristic). Perturbations operate on derived window features and measure Stage-1 escalation recall only.
+| Feature zeroed | Escalation recall (held-out) |
+| --- | --- |
+| flow_count | 0.458 |
+| duration_max | 0.722 |
+| failed_conn_ratio | 0.806 |
+| dns_max_entropy | 0.889 |
+| resp_bytes_sum | 0.889 |
+| orig_bytes_sum | 0.944 |
+| iat_cv | 0.986 |
+
+Only low-and-slow reduces escalation below baseline (0.861); perturbations that raise flow or inter-arrival features make a window look *more* anomalous and escalate more often. Zeroing `flow_count` is the most damaging (0.458), so the cross-day gate leans heavily on flow count. `iat_cv` zeroed reads 0.986 because `iat_cv=0` is perfect periodicity, which trips the `periodic_beacon` heuristic rather than ablating the feature.
+
+**Full-set robustness** (`reports/evasion_audit.json`, in-distribution): all 891 malicious windows scored by the stratified `cic_strat` gate (in-sample for ~90% of them). Escalation recall stays flat and high (baseline 0.987; jitter/padding 0.987; DNS-split 0.988; decoy 0.967; low-and-slow 0.948; feature-zeroing 0.945-1.00), a stability check on the stratified gate rather than a generalization measure. The held-out table above is the honest result.
 
 ---
 
 ## Stage-2 Ablation: LightGBM vs. LLM (`scripts/ablation_llm_vs_tree.py`)
 
-Evaluated on the same 100 held-out Wednesday windows using the 19 Stage-1 features (verdict head + MITRE multiclass head):
+Evaluated on the same 100 held-out Wednesday windows using the 19 Stage-1 features (verdict head + MITRE multiclass head). The tree is a fair baseline: `class_weight="balanced"` with its decision threshold tuned for F1 on a held-out 15% slice of train (not an unweighted 0.5-threshold tree).
 
 | Stage-2 model | Verdict F1 | MITRE accuracy | Evidence F1 |
 | --- | --- | --- | --- |
-| LightGBM, CIC-only | 0.22 | 0.04 | n/a |
-| LightGBM, balanced CIC+UNSW | 0.36 | 0.14 | n/a |
+| LightGBM, CIC-only (balanced, tuned) | 0.61 | 0.10 | n/a |
+| LightGBM, balanced CIC+UNSW (tuned) | 0.38 | 0.22 | n/a |
 | LLM, CIC-only (SFT-e3) | 0.99 | 0.13 | 0.89 |
 | LLM, balanced CIC+UNSW | 0.91 | 0.84 | 0.96 |
 
-LightGBM achieves 1.00 precision but 0.12-0.22 recall on Wednesday slow-DoS windows and cannot localize evidence flows.
+With a fair, class-balanced, threshold-tuned tree the verdict gap narrows (the CIC-only tree reaches 0.61 F1 at threshold 0.40, up from 0.22 for the naive 0.5-threshold tree), but the LLM still leads on verdict F1 in both regimes. The durable gap is attribution and evidence: the best tree reaches 0.22 MITRE accuracy against the LLM's 0.84, and the window-level tree produces no per-flow evidence at all.
 
 ---
 

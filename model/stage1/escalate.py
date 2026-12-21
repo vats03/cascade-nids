@@ -23,8 +23,8 @@ from pipeline.features import CATEGORICAL, FEATURES
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--windows", required=True)
-    ap.add_argument("--model", default="cic_strat/models/stage1.joblib")
-    ap.add_argument("--thresholds", default="cic_strat/models/thresholds.json")
+    ap.add_argument("--model", default="cic_run/models/stage1.joblib")
+    ap.add_argument("--thresholds", default="cic_run/models/thresholds.json")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 

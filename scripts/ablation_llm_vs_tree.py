@@ -51,19 +51,42 @@ def _fit_eval(train: list[dict], test: list[dict]) -> dict:
             df[c] = df[c].astype("category")
         return df[FEATURES]
 
-    Xtr, Xte = frame(train), frame(test)
-    ytr = np.array([r["label"] == "MALICIOUS" for r in train])
+    rng = np.random.RandomState(42)
+    ytr_all = np.array([r["label"] == "MALICIOUS" for r in train])
     yte = np.array([r["label"] == "MALICIOUS" for r in test])
     mcs = max(1, min(20, len(train) // 20))
+
+    # Hold out a stratified 15% of train to tune the decision threshold (like Stage 1).
+    val_mask = np.zeros(len(train), dtype=bool)
+    idx = np.arange(len(train))
+    for c in (True, False):
+        pool = idx[ytr_all == c]
+        val_mask[rng.permutation(pool)[: max(1, int(0.15 * len(pool)))]] = True
+    fit_rows = [r for r, m in zip(train, val_mask) if not m]
+    val_rows_ = [r for r, m in zip(train, val_mask) if m]
+    Xfit, yfit = frame(fit_rows), ytr_all[~val_mask]
+    Xval, yval = frame(val_rows_), ytr_all[val_mask]
+    Xte = frame(test)
+
     verdict = lgb.LGBMClassifier(
-        n_estimators=300,
-        num_leaves=31,
-        min_child_samples=mcs,
-        random_state=42,
-        verbose=-1,
+        n_estimators=300, num_leaves=31, min_child_samples=mcs,
+        class_weight="balanced", random_state=42, verbose=-1,
     )
-    verdict.fit(Xtr, ytr, categorical_feature=CATEGORICAL)
-    pred = verdict.predict(Xte).astype(bool)
+    verdict.fit(Xfit, yfit, categorical_feature=CATEGORICAL)
+
+    # Pick the probability threshold that maximizes F1 on the held-out val slice.
+    pval = verdict.predict_proba(Xval)[:, 1]
+    best_t, best_f1 = 0.5, -1.0
+    for t in np.linspace(0.05, 0.95, 19):
+        pr = pval >= t
+        tp_, fp_, fn_ = int((pr & yval).sum()), int((pr & ~yval).sum()), int((~pr & yval).sum())
+        p = tp_ / (tp_ + fp_) if tp_ + fp_ else 0.0
+        r = tp_ / (tp_ + fn_) if tp_ + fn_ else 0.0
+        f = 2 * p * r / (p + r) if p + r else 0.0
+        if f > best_f1:
+            best_f1, best_t = f, float(t)
+
+    pred = verdict.predict_proba(Xte)[:, 1] >= best_t
     tp = int((pred & yte).sum())
     fp = int((pred & ~yte).sum())
     fn = int((~pred & yte).sum())
@@ -76,11 +99,8 @@ def _fit_eval(train: list[dict], test: list[dict]) -> dict:
     mitre_acc = None
     if len(set(r["mitre"] for r in mtr)) >= 2 and mte:
         clf = lgb.LGBMClassifier(
-            n_estimators=300,
-            num_leaves=31,
-            min_child_samples=mcs,
-            random_state=42,
-            verbose=-1,
+            n_estimators=300, num_leaves=31, min_child_samples=mcs,
+            class_weight="balanced", random_state=42, verbose=-1,
         )
         clf.fit(frame(mtr), [r["mitre"] for r in mtr], categorical_feature=CATEGORICAL)
         preds = clf.predict(frame(mte))
@@ -88,6 +108,7 @@ def _fit_eval(train: list[dict], test: list[dict]) -> dict:
 
     return {
         "n_test": len(test),
+        "verdict_threshold": round(best_t, 3),
         "verdict_precision": round(prec, 3),
         "verdict_recall": round(rec, 3),
         "verdict_f1": round(f1, 3),

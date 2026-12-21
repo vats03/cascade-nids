@@ -86,13 +86,13 @@ def bench_stage2(windows_path: str, sampler_path: str, samples: int) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--windows", default="data/windows_cic/wednesday.jsonl")
-    p.add_argument("--stage1-model", default="cic_strat/models/stage1.joblib")
+    p.add_argument("--stage1-model", default="cic_run/models/stage1.joblib")
     p.add_argument("--repeats", type=int, default=500, help="single-window Stage-1 timings")
     p.add_argument("--pcap", default="data/pcaps/run_01.pcap", help="PCAP file for Suricata throughput")
     p.add_argument("--stage2-sampler", default=None, help="Stage-2 Tinker sampler path")
     p.add_argument("--stage2-done", default=None, help="JSON file containing sampler_path")
     p.add_argument("--stage2-samples", type=int, default=5)
-    p.add_argument("--clear-rate", type=float, default=0.69, help="Stage-1 benign clear rate")
+    p.add_argument("--clear-rate", type=float, default=0.62, help="Stage-1 benign clear rate (held-out cross-day; 0.69 is the in-sample stratified gate)")
     p.add_argument("--out", default="reports/latency.json")
     a = p.parse_args()
 
