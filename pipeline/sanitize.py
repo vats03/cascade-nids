@@ -6,11 +6,11 @@ from collections import Counter
 
 # Allowlist of observed TLDs; unknown last labels map to "other" to prevent raw string echo.
 _KNOWN_TLDS = frozenset(
-    "com net none ca arpa org local io jp tv ru uk de pl br cn in it fr ir ws mobi kr tw co "
+    "com net ca arpa org local io jp tv ru uk de pl br cn in it fr ir ws mobi kr tw co "
     "me nl to pe id no mx by vn cc tr us se gov fi la ms edu ar biz at pt es gr ua au info im "
     "porn vc ro club bid st ma si fm hu iq cm gt th gg so bo il cz online pk link pr press za "
     "vg tn ba eu lv kz li ad mg click tech eg gl asia am my ch ke sa ag ly bz media do is xyz "
-    "aero md tc jo ph be dk solutions cx int gh sh nz sg comhttps".split()
+    "aero md tc jo ph be dk solutions cx int gh sh nz sg".split()
 )
 
 
@@ -19,7 +19,8 @@ def shannon_entropy(s: str) -> float:
         return 0.0
     counts = Counter(s)
     n = len(s)
-    return -sum(c / n * math.log2(c / n) for c in counts.values())
+    ent = -sum(c / n * math.log2(c / n) for c in counts.values())
+    return 0.0 if ent == 0.0 else ent  # normalize IEEE-754 -0.0 to 0.0
 
 
 class WindowTokenizer:
@@ -45,9 +46,10 @@ class WindowTokenizer:
             self.domain_map[name] = f"DOMAIN_{len(self.domain_map) + 1}"
         labels = name.split(".")
         first = labels[0] if labels else ""
-        tld = labels[-1] if len(labels) > 1 else "none"
-        if tld not in _KNOWN_TLDS:
-            tld = "other"
+        if len(labels) > 1:
+            tld = labels[-1] if labels[-1] in _KNOWN_TLDS else "other"
+        else:
+            tld = "none"  # single-label sentinel, kept distinct from the TLD allowlist
         return (
             f"{self.domain_map[name]}(labels={len(labels)},len={len(name)},"
             f"ent={shannon_entropy(first):.2f},tld={tld})"

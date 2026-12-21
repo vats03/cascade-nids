@@ -47,6 +47,9 @@ def stage1_route(windows: list[dict], model_path: str, thresholds_path: str) -> 
     import pandas as pd
     from model.stage1.calibrated import Stage1Model  # noqa: F401
 
+    if not windows:
+        return windows
+
     model = joblib.load(model_path)
     taus = Thresholds(**{
         k: v for k, v in json.loads(Path(thresholds_path).read_text()).items()
@@ -68,8 +71,9 @@ def _enrich_suricata(windows: list[dict], pcap: str, internal_cidrs: list[str]) 
     import tempfile
     from pipeline.suricata_runner import enrich_windows, parse_alerts, run_suricata, windowize_alerts
 
-    eve = run_suricata(pcap, tempfile.mkdtemp(prefix="suri_"))
-    enrich_windows(windows, windowize_alerts(parse_alerts(str(eve)), internal_cidrs))
+    with tempfile.TemporaryDirectory(prefix="suri_") as tmp:
+        eve = run_suricata(pcap, tmp)
+        enrich_windows(windows, windowize_alerts(parse_alerts(str(eve)), internal_cidrs))
 
 
 def run_cascade(
@@ -165,6 +169,10 @@ def main() -> None:
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--max-tokens", type=int, default=700)
     a = p.parse_args()
+    if a.suricata and not a.pcap:
+        p.error("--suricata requires --pcap (Suricata runs on the PCAP, not pre-built windows)")
+    if a.pcap and not a.internal_net:
+        p.error("--internal-net is required with --pcap so external IPs are not tokenized as internal")
 
     cidrs = [c.strip() for c in (a.internal_net or [])] or ["0.0.0.0/0"]
     if a.windows:

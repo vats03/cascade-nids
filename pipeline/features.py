@@ -35,7 +35,7 @@ def compute_features(flows: list[dict]) -> dict:
 
     dns = [d for f in flows for d in f["dns"]]
     nxdomain = sum(1 for d in dns if d.get("rcode_name") == "NXDOMAIN")
-    dns_entropy = max((shannon_entropy(str(d.get("query", "")).split(".")[0]) for d in dns),
+    dns_entropy = max((shannon_entropy(str(d.get("query", "")).lower().split(".")[0]) for d in dns),
                       default=0.0)
     ssl = [s for f in flows for s in f["ssl"]]
     snis = [s.get("server_name") for s in ssl]
@@ -54,7 +54,10 @@ def compute_features(flows: list[dict]) -> dict:
         "pkt_ratio": orig_p / (resp_p + 1),
         "iat_mean": iat_mean,
         "iat_std": iat_std,
-        "iat_cv": (iat_std / iat_mean) if iat_mean > 0 else 0.0,
+        # None when there is no usable timing (a single flow or a simultaneous burst, iat_mean==0),
+        # so the periodic_beacon heuristic does not fire on zero-jitter bursts. A real beacon has
+        # iat_mean > 0 and a small/zero iat_cv, which still trips the heuristic.
+        "iat_cv": (iat_std / iat_mean) if iat_mean > 0 else None,
         "duration_mean": (sum(durs) / n) if n else 0.0,
         "duration_max": max(durs, default=0.0),
         "failed_conn_ratio": (sum(1 for f in flows if f["conn_state"] in FAILED_STATES) / n)
