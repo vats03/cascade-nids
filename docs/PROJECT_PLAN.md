@@ -18,7 +18,7 @@ PCAP -> Zeek (flow headers/metadata) -> 60 s per-host windows -> sanitize
                                     Tier 2: Inkling-2-Mini LoRA (hosted Tinker sampler)
                                     JSON: verdict, severity, MITRE technique, evidence flows
                                                         v
-                     dashboard/build_events.py -> demo_events.json (or SQLite) -> Streamlit UI
+                     demo/build_demo_data.py -> demo/data.json -> static + Streamlit UI
 ```
 
 `model/cascade.py` runs the chain end to end; `model/stage2/infer.py` handles Tier-2 inference.
@@ -48,7 +48,7 @@ SFT and GRPO run on Tinker (`thinkingmachines/Inkling-2-Mini:peft:65536:free`, L
 
 ## 5. Dashboard and Replay
 
-`dashboard/build_events.py` converts `model/cascade.py` output JSONL and source windows into time-ordered replay events (`dashboard/demo_events.json`). `dashboard/app.py` renders KPIs, MITRE technique counts, cascade routing split, alert feed, and per-alert forensics from `data/soc_events.db` (if present; schema in `dashboard/schema.sql`) or `dashboard/demo_events.json`. `dashboard/api.py` provides a `/health` endpoint.
+The interactive demo lives in `demo/`: `demo/build_demo_data.py` converts the recorded cascade decisions (`demo/demo_events.json`) into `demo/data.json`, which a dependency-free single-page app (`demo/index.html`, `demo/app.js`, `demo/style.css`) renders as a Detection Explorer plus a Results & Evaluations tab (KPIs, MITRE counts, cascade routing split, and the logged eval tables). `demo/streamlit_app.py` wraps the same app for Streamlit Community Cloud.
 
 ## 6. Reproducibility
 

@@ -79,13 +79,10 @@ python3 demo/fold_suricata.py --summary suri_mon.json --summary suri_tue.json ..
 
 ## 5. Replay Dashboard
 
-Build a dashboard feed from cascade output and launch Streamlit:
+The interactive demo lives in `demo/` (a static single-page app with a Streamlit
+wrapper). Regenerate its data from `demo/demo_events.json` and launch it:
 
 ```bash
-uv run python -m dashboard.build_events \
-    --cascade reports/cascade.jsonl \
-    --windows data/windows_cic/wednesday.jsonl \
-    --out dashboard/demo_events.json
-
-uv run streamlit run dashboard/app.py
+python3 demo/build_demo_data.py          # regenerate demo/data.json
+uv run streamlit run demo/streamlit_app.py
 ```

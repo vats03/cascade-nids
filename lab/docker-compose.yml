@@ -11,8 +11,7 @@ networks:
         - subnet: 172.30.0.0/24
 
 x-client: &client          # shared build so benign and malicious are identical images
-  build: { context: ., dockerfile: Dockerfile }
-  platform: linux/arm64
+  build: { context: ., dockerfile: Dockerfile }   # builds for the host architecture (arm64 or x86_64)
   environment:
     RUN_ID: ${RUN_ID:-run_01}
     SEED: ${SEED:-42}
@@ -110,5 +109,5 @@ services:
     build: ./capture
     network_mode: host
     cap_add: [NET_ADMIN, NET_RAW]
-    environment: { IFACE: agentic_br0, RUN_ID: "${RUN_ID:-run_01}" }
+    environment: { IFACE: "${IFACE:-agentic_br0}", RUN_ID: "${RUN_ID:-run_01}" }
     volumes: ["../data/pcaps:/pcaps"]

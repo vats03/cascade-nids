@@ -2,7 +2,7 @@
 
 Detection labels map to MITRE ATT&CK, OWASP, and CVE identifiers in `pipeline/taxonomy.py` (lab runs and CIC-IDS2017) and `pipeline/unsw_taxonomy.py` (UNSW-NB15 `attack_cat`).
 
-At inference time, Tier 2 predicts `mitre_technique` from serialized flow metadata and Tier 0 (`pipeline/suricata_runner.py`) extracts MITRE technique IDs from Suricata rule metadata. OWASP and CVE fields are populated during offline window construction (`pipeline/build_windows.py`) via deterministic lookup tables in `pipeline/taxonomy.py` (`null` or `[]` when unmapped) and passed through to dashboard events (`dashboard/build_events.py`).
+At inference time, Tier 2 predicts `mitre_technique` from serialized flow metadata and Tier 0 (`pipeline/suricata_runner.py`) extracts MITRE technique IDs from Suricata rule metadata. OWASP and CVE fields are populated during offline window construction (`pipeline/build_windows.py`) via deterministic lookup tables in `pipeline/taxonomy.py` (`null` or `[]` when unmapped) and passed through to the demo events (`demo/build_demo_data.py`).
 
 ## MITRE ATT&CK
 

@@ -32,7 +32,7 @@ latency:
 	uv run python -m scripts.benchmark_latency
 
 demo:
-	uv run streamlit run dashboard/app.py
+	uv run streamlit run demo/streamlit_app.py
 
 test:
 	uv run pytest

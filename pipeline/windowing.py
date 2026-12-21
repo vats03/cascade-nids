@@ -36,7 +36,7 @@ def make_windows(flows: list[dict], internal_cidrs: list[str], pcap: str,
 
     windows = []
     for (host, bucket), fs in sorted(groups.items(), key=lambda kv: (kv[0][1], kv[0][0])):
-        fs = fs[:max_flows]
+        fs = sorted(fs, key=lambda f: f["ts"])[:max_flows]  # earliest flows first; deterministic truncation
         windows.append({
             "window_id": window_id(pcap, host, bucket),
             "host": host,
